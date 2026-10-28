@@ -111,7 +111,13 @@ evidence of administrative independence or a public network.
 The project must pin a published, reviewed PRF revision exposing
 `resolver-sim.network.checkpoint/verify-observed-heads` before the end-to-end
 signed-observation test runs from the default public dependency. The local
-adapter does not copy or approximate that verifier.
+adapter does not copy or approximate that verifier. With the local PRF checkout
+override, the tests also verify that POST is rejected, responses are not cached,
+one stale source is enough to classify the observation as stale, replayed nonces
+and expired/future observations do not count as current, and invalid signatures
+or a wrong network identity fail verification. This suite was run against the
+local PRF checkpoint implementation; until that revision is published, the
+public dependency run cannot exercise these verifier-dependent cases.
 
 The host application supplies `start-source!` an observation provider that
 signs the nonce and current checkpoint for each request. It separately
