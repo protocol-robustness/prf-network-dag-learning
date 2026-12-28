@@ -1,0 +1,9 @@
+;; Golden run: F loses C for epochs 3 and 4, then is restored from E before
+;; epoch 5. Every other funded probe succeeds.
+{:id :golden
+ :description "F lacks C at epochs 3-4; both eligible observers confirm."
+ :events [{:epoch 3 :op :remove :provider :F :artifact :C}
+          {:epoch 5 :op :restore :provider :F :artifact :C :from :E}]
+ :graph-probes [2 3 5]
+ :expect {:providers {:E {:earned 500 :returned 0} :F {:earned 400 :returned 100}}
+          :balances {4 {:future 600 :held 0 :earned-unpaid 300 :paid 0 :returned 100}}}}

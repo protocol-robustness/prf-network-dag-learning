@@ -1,0 +1,11 @@
+;; Fork before epoch 3: F's confirmed failure at epoch 3 becomes an observer
+;; outage (no observations). F is still missing C at epoch 4 as usual.
+{:id :uncertainty-outage
+ :description "Epoch 3 observers are out; epoch 4 failure is confirmed as usual."
+ :events [{:epoch 3 :op :observer-outage :provider :F}
+          {:epoch 4 :op :remove :provider :F :artifact :C}
+          {:epoch 5 :op :restore :provider :F :artifact :C :from :E}]
+ :graph-probes [2 3 5]
+ :expect {:balances {3 {:future 700 :held 50 :earned-unpaid 250 :paid 0 :returned 0}
+                     4 {:future 600 :held 0 :earned-unpaid 300 :paid 0 :returned 100}}
+          :unproven-returned 50}}

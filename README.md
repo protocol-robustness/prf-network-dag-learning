@@ -79,12 +79,14 @@ global latestness. EDN responses are parsed without custom tagged readers and
 all routes set `Cache-Control: no-store`.
 
 The API is provided by the PRO-93 PRF checkpoint implementation. The dependency
-is pinned to immutable commit `fa13bf6ec38d41db8b4d9b387ec9173d0c58a2ed` from
+is pinned to immutable commit `aa46e0297779a37526bb2be69753677cc94ba9c7`, the
+head of the framework's `integration-dev` branch when the pin was set. The pin
+is the SHA, never the branch name, so a run cannot silently move. The
+checkpoint tests and the V2 tests below pass against it. The previous pin was
+candidate commit `fa13bf6ec38d41db8b4d9b387ec9173d0c58a2ed` from
 [draft PRF pull request #27](https://github.com/protocol-robustness/protocol-robustness-framework/pull/27).
-This allows the demonstration and verifier-dependent tests to run from a public
-checkout. The PR is awaiting review and merge, so treat this as a candidate
-implementation until that review completes. After merge, update the pin to the
-reviewed PRF revision.
+`integration-dev` is an integration line, not a reviewed release, so treat the
+pin as a candidate until a reviewed PRF revision replaces it.
 
 ```sh
 clojure -M:test
@@ -170,6 +172,134 @@ PRF_NETWORK_DEMO_EVIDENCE="$PRF_NETWORK_DEMO_EVIDENCE" clojure -M:prf-host:serve
 Open `http://localhost:7777/notebooks/network_checkpoint_head_observation.clj`.
 The notebook parses and displays the saved bundle. It reports missing or
 unreadable files instead of silently substituting fixture results.
+
+## V2: publication, availability, replication, retention incentives and recovery
+
+An executable lesson. Alice publishes a result, Bob reproduces it, Carol
+questions its scope, and David concludes with Carol's dissent preserved. Alice
+goes offline. Two archives mirror the funded set and are paid, in simulated
+credits, for serving it. Then Carol's objection disappears from every serving
+archive while the numerical result stays intact. You show exactly what can
+still be checked, restore the same bytes, and show what changes.
+
+Everything is a **teaching fixture**: one small dataset, filesystem stores,
+loopback HTTP, a deterministic fixture, integer simulated credits, no cloud
+account, wallet or blockchain. A passing run establishes behaviour under the
+declared fixture. It does not establish independent operation, continuous
+custody, public availability or live settlement. The upstream capability
+inventory (`docs/CAPABILITY_INVENTORY.md`) says which parts have no upstream
+owner yet. The full contract is `docs/specs/PRF_NETWORK_DAG_LEARNING_V2.md`.
+
+### Run the walkthrough
+
+Each stage reads the prior immutable bundle, rebuilds isolated stores in a new
+directory and writes a successor bundle. Output directories are never
+overwritten. Every command prints a bundle root; pass it back with
+`--expect-root` to verify against a root you obtained separately.
+
+```sh
+clojure -M:artifact-demo      --out target/v2/01
+clojure -M:replication-demo   --from target/v2/01 --out target/v2/02
+clojure -M:retention-demo     --from target/v2/02 --out target/v2/03
+clojure -M:recovery-demo      --from target/v2/03 --out target/v2/04
+clojure -M:availability-report --from target/v2/04 --root D --as-of 11
+clojure -M:verify-bundle      --from target/v2/04 --offline
+clojure -M:integration-check  --from target/v2/04
+```
+
+| Stage | What you see |
+|---|---|
+| `artifact-demo` | Six immutable artifact roots (Q, I, A, B, C, D), the pinned exercise index, fixture-only admission, republishing identical content, and a reader that starts empty and verifies D's six-artifact closure from its trusted index root |
+| `replication-demo` | Archives E (the funded set) and F (everything) run as **separate JVMs**. Alice is stopped and her store removed. Fresh readers still obtain A from E and from F separately, after a locator change, and with one mirror removed |
+| `retention-demo` | Ten funded epochs. Each epoch, two observers outside both providers' control groups fetch the full funded set from each provider into a brand-new empty reader. Determinations, challenges and an integer ledger follow. The reference policy yields **E 500, F 400, 100 returned** of 1,000, and a component-priced policy yields F 480 / 20 returned from the *same* observations |
+| `recovery-demo` | C leaves both archives at epoch 11. Coverage is **5/6**, A's replay still passes, D is not fully examinable, and the path D to C is named. A revised copy under C's old root is quarantined. An authorised restore from the sealed backup returns **6/6** at epoch 12 and changes no credits |
+| `availability-report` | Three questions, answered from recorded probes only: what can I examine, who supplied it, who earned what. `--trace <entry-id>` walks a ledger number back to its raw observations. `--require-complete` exits nonzero on incomplete or unknown scope |
+| `integration-check` | DAG-06. Runs six checks against the pinned PRF: relation integrity, byte integrity and store round trip of the export, and signature verification are **verified** (each with a negative control); the full researcher-repository verifier **fails closed** and the challenge builder is **not applicable**, both reported as observed |
+| `verify-bundle` | Offline. Verifies every bound file against the bundle manifest, then replays the ledger, reports, counterfactual and projection from recorded observations. Exits nonzero on any mismatch |
+
+Useful flags: `--in-process` (run providers inside one JVM, faster), `--policy`
+and `--scenario` (retention stage), `--provider URL` (extra explicit provider in
+replication), `--export DIR` (publish your own export laid out as a store plus an
+`index.edn`), `--as-of N`, `--freshness N`, `--no-index` (negative control),
+`--keep-work`.
+
+Other fault timelines live in `examples/scenarios/`. For example,
+`--scenario examples/scenarios/uncertainty-outage.edn` replaces F's confirmed
+failure at epoch 3 with an observer outage: 50 credits are held, then returned
+as `unproven` (not as a provider fault) at the deadline. With
+`uncertainty-late-success.edn` the late but timely evidence arrives, so F earns
+450 and 50 is returned.
+
+### Notebook
+
+`notebooks/v2_availability_walkthrough.clj` is a Clerk notebook that reads a saved
+bundle (verifying it first) and shows coverage per cutoff, earned credits and the
+ledger rows behind them, each with a plain-text equivalent. With no bundle, or one
+that fails verification, it shows a visible gap and never substitutes fixture
+results:
+
+```sh
+PRF_V2_BUNDLE=target/v2/04 clojure -M -e \
+  "(require '[nextjournal.clerk :as clerk]) (clerk/serve! {:port 7777}) (clerk/show! \"notebooks/v2_availability_walkthrough.clj\")"
+```
+
+### The rules in one paragraph
+
+Publication, evidence of retrieval, contractual performance, research merit and
+payment are separate records. One economic key exists per programme, funding
+tranche, slot and epoch, so a retried or replayed probe cannot mint a second
+entitlement. Failure is confirmed only when two eligible observers record the
+same missing or wrong root with no admissible success. A single timeout never
+establishes fault, absence alone is undetermined, and unresolved holds return at
+the deadline as `unproven`. Balances always reconcile:
+`prefunded = future + held + earned-unpaid + paid + returned`. A fallback
+retrieval helps the reader but never earns the failed provider credit. Four
+simulated groups (two providers, two observers) are declared, never inferred
+from keys, hosts or URLs.
+
+### What it does not establish
+
+A positive probe means one observer retrieved the funded set during one
+observation. It does not establish continuous retention, exclusive possession,
+independent infrastructure or global availability. A provider proxying another
+archive can pass a retrieval test. Two local JVMs demonstrate separate
+retrieval paths on one machine and one operator, not independent operators.
+Offline replay shows consistency with recorded observations, not the truth of a
+physical network event. Admission checks are fixture-only. The allocation in A is
+a labelled teaching calculation, not an upstream researcher reproduction.
+
+### Closing questions, and where the answers are
+
+1. *Why did F lose credit when the reader could still obtain every artifact?*
+   Entry for epoch 3, slot 2 in `stage-03/ledger.edn`; its observations show F
+   itself returned `:absent` for C while E served it.
+2. *What exactly did Bob reproduce while Carol's objection was missing?* The
+   arithmetic of A (`replay-a` passes at cutoff 11) and nothing about C. D is
+   incomplete at 5/6.
+3. *What did the sponsor purchase for the extra 80 credits under component
+   pricing?* `stage-03/counterfactual.edn`: partial credit for the components F
+   did serve, from identical observations.
+4. *Which evidence would distinguish two independent archives from two endpoints
+   operated by one party?* Declared control groups and observer relationships
+   (`stage-02/independence.edn`), plus an application's admitted relationship
+   evidence, which this fixture does not have.
+5. *What could a sponsor change if the entire conclusion must remain examinable
+   after epoch 10?* Fund B and D as well as S, extend the term, or pay a separate
+   recovery bounty with its own funding and duplicate prevention.
+
+### Layout
+
+| Path | Purpose |
+|---|---|
+| `src/prf/network/dag/v2/` | Teaching fixture: `artifact`, `transport`, `fixture`, `retention`, `simulate`, `bundle`, `report`, `verify`, `stages`, `cli` |
+| `examples/policies/` | Reference retention policy and the component-priced counterfactual |
+| `examples/scenarios/` | Fault timelines (golden run and uncertainty branches) |
+| `test/prf/network/dag/v2/` | Acceptance matrix 01 to 21 and golden vectors |
+| `docs/CAPABILITY_INVENTORY.md` | Which operations exist upstream, observed against the pin |
+| `notebooks/` | Clerk notebook that reads saved bundles |
+| `docs/RELEASE_EVIDENCE.md` | Tested revision, command transcript, counts and negative controls |
+
+Generated stores and bundles stay under the ignored `target/` directory.
 
 ## How to extend the exercise
 

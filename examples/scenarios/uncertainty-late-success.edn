@@ -1,0 +1,9 @@
+;; Same fork, but the epoch 3 observations reach the ledger one close late,
+;; within the resolution deadline, and show a complete retrieval.
+{:id :uncertainty-late-success
+ :description "Timely admissible epoch 3 success evidence arrives before the deadline."
+ :events [{:epoch 3 :op :delay-submission :provider :F :delay 1}
+          {:epoch 4 :op :remove :provider :F :artifact :C}
+          {:epoch 5 :op :restore :provider :F :artifact :C :from :E}]
+ :graph-probes [2 3 5]
+ :expect {:providers {:E {:earned 500 :returned 0} :F {:earned 450 :returned 50}}}}

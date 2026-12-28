@@ -1,0 +1,17 @@
+;; Counterfactual teaching policy: same cap, assignments and observations,
+;; priced per component (20 Q, 10 I, 10 A, 10 C per provider per epoch).
+{:schema :prf-learning-retention/v1
+ :unit :simulated-credit
+ :budget 1000
+ :epochs [1 11]
+ :slots 2
+ :reward-per-slot-per-epoch 50
+ :pricing :component
+ :component-prices {:Q 20 :I 10 :A 10 :C 10}
+ :coverage :all-required
+ :observation :full-retrieval
+ :independence :distinct-admitted-control-groups
+ :resolution-grace-epochs 1
+ :unresolved-at-deadline :return
+ :redistribute? false
+ :slashing? false}
