@@ -69,3 +69,13 @@ Evaluation about 895 lines, verification, bundle and run 387, fixtures and data 
 ## Merge recommendation
 
 Merge `esap-v1` (#4) first, then rebase this branch. Then decide between the two candidates. Keep the remote rename a separate operational change.
+
+## Follow-up after merge of PR #5
+
+Implementation revision `8891828873ff83114aebd73c1c5ecaaac04d73a6` (branch `ow01-port-followups`, based on merged `main` `54a16c6`). Fresh clone, `clojure -M:test`: 159 tests, 1570 assertions, 0 failures, 0 errors (merged main reported 157 and 1562).
+
+Added: `scenario-reliance-tolerant.edn` with policy `:reliance-tolerant-v2` (test `ow-09-reassessment-policy-change`: new policy identity, one delta, D2 reject to permit at cutoffs 3 and 4, D1 and the historical replay unchanged; the overlay is not added to the saved bundle's scenario set); `ow-13-verification-needs-no-network`, which verifies the saved run under `unshare -rn` (no network interface) and prints NOT EXERCISED where that is unavailable.
+
+Observed on that revision: `b/run!` root `sha256:6ba87cedc609a14a9d7007ac0bc1475ed555e2da018ed932d473c6ea14cd93a3`; verification with the network namespace disabled: valid, 15 checks. Clerk static build in valid, missing and invalid states: the missing and invalid pages contain no case-derived result and the valid page does. Browser interaction is still unexecuted.
+
+Open, outside this repository: `infra/manifests/components.yml` pins an older revision of this repo and must be updated by its owner before the remote rename.
