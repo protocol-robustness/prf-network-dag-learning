@@ -1,0 +1,9 @@
+;; Overlay: funding revision F2 at 51 under the committed largest-remainder rule.
+;; Expected: accepted, with allocation [26 15 10] at the revision and no other change.
+{:schema :prf-ow-scenario-v1
+ :version "1"
+ :id :funding-51-largest-remainder
+ :base-root "sha256:a97ee96f6604f83cfb96472e1d363fa7e7eab4da0160a2b16395a957be5b2df6"
+ :revision :f2
+ :amount 51
+ :rounding :largest-remainder-v1}

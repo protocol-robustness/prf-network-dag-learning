@@ -1,0 +1,309 @@
+;; Committed records for OW-01. Registry roots and probe roots are pinned;
+;; regenerate only through a reviewed change.
+{:rollback {:scopes [:none :payments-void :approval-void :both-void]},
+ :schema :prf-ow-records-v1,
+ :recipe
+ {:rule :exact-proportional,
+  :integer-settlement :none,
+  :revision "teaching-1"},
+ :policies
+ {:whole-shares-and-full-cover-v1
+  {:approve [:p1 :p2],
+   :reassess [:p4],
+   :revision-link-required? false},
+  :reasoning-gated-v2
+  {:approve [:p1 :p2 :p5],
+   :reassess [:p4],
+   :revision-link-required? false}},
+ :repair
+ {:type :restore-original-bytes,
+  :trigger :missing-original,
+  :responsible :archive-lead,
+  :authority :archive-contract-v1,
+  :scope [:objection],
+  :deadline 5,
+  :beneficiary :subscriber,
+  :funding {:kind :committed-budget, :ref :repair-reserve-1}},
+ :probes
+ [{:member :requests,
+   :reader :auditor,
+   :at 1,
+   :status :verified,
+   :root
+   "sha256:66e0525992abdbdd367cf30ea1598e6387d097dbbddfe3e37497882050c22f5a"}
+  {:member :f1,
+   :reader :auditor,
+   :at 1,
+   :status :verified,
+   :root
+   "sha256:e73cce61834a66da5b474745ffdbc236b2a8422b8a77d2bb71c7279fd94db429"}
+  {:member :recipe,
+   :reader :auditor,
+   :at 1,
+   :status :verified,
+   :root
+   "sha256:d26e241a07971ce01a6c2de9c218d28eafc7f0f65fea00f895346945cb537a6d"}
+  {:member :allocation,
+   :reader :auditor,
+   :at 1,
+   :status :verified,
+   :root
+   "sha256:2a1160a5712f3434addd5dd7587db51b1e6003c8728274f6fe6a20969c404681"}
+  {:member :policy,
+   :reader :auditor,
+   :at 1,
+   :status :verified,
+   :root
+   "sha256:7a644fbaa674b81f95fb1263b8dddbd75c34f214274a398ea4abd04ca909775d"}
+  {:member :approval,
+   :reader :auditor,
+   :at 1,
+   :status :verified,
+   :root
+   "sha256:c69566f359281979bf714019711e78633fde3305d1c51d22440ef174e0745100"}
+  {:member :decision,
+   :reader :auditor,
+   :at 1,
+   :status :verified,
+   :root
+   "sha256:358f52d3f61459afe1700b133afc7894a3285ea1a38007cfbb466d86f27a72ba"}
+  {:member :reasoning,
+   :reader :auditor,
+   :at 1,
+   :status :verified,
+   :root
+   "sha256:d39449dfa99047ec0f26c19746b88d2008a64667a1184a93719f573cd295206f"}
+  {:member :rollback,
+   :reader :auditor,
+   :at 1,
+   :status :verified,
+   :root
+   "sha256:9aa24b1719dfc5e6ffa2111d099d360f149b185d812dcb95c4a5e6eb6b0351b6"}
+  {:member :exposure,
+   :reader :auditor,
+   :at 1,
+   :status :verified,
+   :root
+   "sha256:f0dd19a382070cfa7314e53880e829d66ae92392a0bea6cf6a115b3fec744cc4"}
+  {:member :reliance,
+   :reader :auditor,
+   :at 1,
+   :status :verified,
+   :root
+   "sha256:106943491f9a5abffd40fe53f8d8c038e04c6ad2d9bef0edebce5b56cd45504b"}
+  {:member :reliance-requirements,
+   :reader :auditor,
+   :at 1,
+   :status :verified,
+   :root
+   "sha256:915b4b52cae4606c27351ed84d68d1606bdb1fb9972afa8929b72a075708d61a"}
+  {:member :terms,
+   :reader :auditor,
+   :at 1,
+   :status :verified,
+   :root
+   "sha256:05e68da9f25318ab07e2d6200341eb25583b754c788795b79a2b83773223198f"}
+  {:member :accountability,
+   :reader :auditor,
+   :at 1,
+   :status :verified,
+   :root
+   "sha256:752a0e510824762dd93f89790877679e2903fd2e92f3aa8d1a58e9b3c7c850d4"}
+  {:member :f2,
+   :reader :auditor,
+   :at 3,
+   :status :verified,
+   :root
+   "sha256:3f91d7f63da329a9c8982a3d4fa6f6e626d631ab501255d2b48f7f025955d7d7"}
+  {:member :payouts,
+   :reader :auditor,
+   :at 2,
+   :status :verified,
+   :root
+   "sha256:87d4c755d9dd5a7da81a5533afa5246ac5331733f8b09715d95f36e26eb46178"}
+  {:member :repair,
+   :reader :auditor,
+   :at 3,
+   :status :verified,
+   :root
+   "sha256:fb3aba11f9bc8910723e4abe20527aa9926ff2a3977f8519f69b4e55c60cd8df"}
+  {:member :relationship-snapshots,
+   :reader :auditor,
+   :at 4,
+   :status :verified,
+   :root
+   "sha256:1f2695e41e756b519e631940f469a94e082a09ab12bc470950bdf740f8908efb"}
+  {:member :objection,
+   :reader :auditor,
+   :at 1,
+   :status :verified,
+   :root
+   "sha256:1032aa4b672bf6d14b2ee831803cfa215fffd12acea71f84ec08fb2aa1dae934"}
+  {:member :objection, :reader :auditor, :at 3, :status :missing}
+  {:member :objection,
+   :reader :auditor,
+   :at 4,
+   :status :verified,
+   :root
+   "sha256:1032aa4b672bf6d14b2ee831803cfa215fffd12acea71f84ec08fb2aa1dae934"}],
+ :nodes
+ {:accountability
+  {:version "1",
+   :root
+   "sha256:752a0e510824762dd93f89790877679e2903fd2e92f3aa8d1a58e9b3c7c850d4"},
+  :allocation
+  {:version "1",
+   :root
+   "sha256:2a1160a5712f3434addd5dd7587db51b1e6003c8728274f6fe6a20969c404681"},
+  :approval
+  {:version "1",
+   :root
+   "sha256:c69566f359281979bf714019711e78633fde3305d1c51d22440ef174e0745100"},
+  :decision
+  {:version "1",
+   :root
+   "sha256:358f52d3f61459afe1700b133afc7894a3285ea1a38007cfbb466d86f27a72ba"},
+  :exposure
+  {:version "1",
+   :root
+   "sha256:f0dd19a382070cfa7314e53880e829d66ae92392a0bea6cf6a115b3fec744cc4"},
+  :f1
+  {:version "1",
+   :root
+   "sha256:e73cce61834a66da5b474745ffdbc236b2a8422b8a77d2bb71c7279fd94db429"},
+  :f2
+  {:version "1",
+   :root
+   "sha256:3f91d7f63da329a9c8982a3d4fa6f6e626d631ab501255d2b48f7f025955d7d7"},
+  :objection
+  {:version "1",
+   :root
+   "sha256:1032aa4b672bf6d14b2ee831803cfa215fffd12acea71f84ec08fb2aa1dae934"},
+  :payouts
+  {:version "1",
+   :root
+   "sha256:87d4c755d9dd5a7da81a5533afa5246ac5331733f8b09715d95f36e26eb46178"},
+  :policy
+  {:version "1",
+   :root
+   "sha256:7a644fbaa674b81f95fb1263b8dddbd75c34f214274a398ea4abd04ca909775d"},
+  :reasoning
+  {:version "1",
+   :root
+   "sha256:d39449dfa99047ec0f26c19746b88d2008a64667a1184a93719f573cd295206f"},
+  :recipe
+  {:version "1",
+   :root
+   "sha256:d26e241a07971ce01a6c2de9c218d28eafc7f0f65fea00f895346945cb537a6d"},
+  :relationship-snapshots
+  {:version "1",
+   :root
+   "sha256:1f2695e41e756b519e631940f469a94e082a09ab12bc470950bdf740f8908efb"},
+  :reliance
+  {:version "1",
+   :root
+   "sha256:106943491f9a5abffd40fe53f8d8c038e04c6ad2d9bef0edebce5b56cd45504b"},
+  :reliance-requirements
+  {:version "1",
+   :root
+   "sha256:915b4b52cae4606c27351ed84d68d1606bdb1fb9972afa8929b72a075708d61a"},
+  :repair
+  {:version "1",
+   :root
+   "sha256:fb3aba11f9bc8910723e4abe20527aa9926ff2a3977f8519f69b4e55c60cd8df"},
+  :requests
+  {:version "1",
+   :root
+   "sha256:66e0525992abdbdd367cf30ea1598e6387d097dbbddfe3e37497882050c22f5a"},
+  :rollback
+  {:version "1",
+   :root
+   "sha256:9aa24b1719dfc5e6ffa2111d099d360f149b185d812dcb95c4a5e6eb6b0351b6"},
+  :terms
+  {:version "1",
+   :root
+   "sha256:05e68da9f25318ab07e2d6200341eb25583b754c788795b79a2b83773223198f"}},
+ :reasoning-rules {:premises [:p1 :p2 :p3 :p4 :p5], :version "1"},
+ :repair-events
+ [{:event :issued, :known 3}
+  {:event :closed,
+   :known 4,
+   :evidence
+   {:recovery-of :objection,
+    :recipient :subscriber,
+    :replacement-version 2}}],
+ :reliance-requirements {:blockers [:funding-shortfall], :rule [:p4]},
+ :subjects
+ {:exposure {:subject :current-exposure, :funding :latest-admissible},
+  :reliance {:subject :current-reliance, :rule [:p4]},
+  :accountability
+  {:subject :service-accountability, :subscription :s1}},
+ :purposes
+ {:arithmetic
+  {:version "1",
+   :root :allocation,
+   :requires [:requests :f1 :recipe :allocation]},
+  :reasoning
+  {:version "1",
+   :root :reasoning,
+   :requires
+   [:requests :f1 :recipe :allocation :objection :policy :reasoning]},
+  :historical-decision
+  {:version "1",
+   :root :decision,
+   :requires [:approval :decision :reasoning :objection :policy]},
+  :current-exposure
+  {:version "1",
+   :root :exposure,
+   :requires [:f2 :payouts :approval :rollback :exposure]},
+  :current-reliance
+  {:version "1",
+   :root :reliance,
+   :requires
+   [:f2
+    :payouts
+    :approval
+    :rollback
+    :exposure
+    :reliance-requirements
+    :reliance]},
+  :service-accountability
+  {:version "1",
+   :root :accountability,
+   :requires
+   [:terms
+    :relationship-snapshots
+    :objection
+    :repair
+    :accountability]}},
+ :relationships
+ [{:schema :prf-ow-relationship-v1,
+   :version 1,
+   :source :archive-lead-register,
+   :effective [1 5],
+   :known 1,
+   :edges
+   [[:archive-lead :a] [:a :store-x] [:archive-lead :b] [:b :store-x]]}
+  {:schema :prf-ow-relationship-v1,
+   :version 2,
+   :source :archive-lead-register,
+   :effective [4 5],
+   :known 4,
+   :edges
+   [[:archive-lead :a]
+    [:a :store-x]
+    [:archive-lead :b]
+    [:b :store-y]]}],
+ :decision-time {:authority :illustrative-facility, :index-known-at 1},
+ :edges
+ [[:exposure :f2]
+  [:exposure :payouts]
+  [:exposure :approval]
+  [:exposure :rollback]
+  [:reliance :exposure]
+  [:reliance :reliance-requirements]
+  [:accountability :terms]
+  [:accountability :relationship-snapshots]
+  [:accountability :objection]
+  [:accountability :repair]],
+ :results {:f1 [35 21 14], :f2 [25 15 10]}}

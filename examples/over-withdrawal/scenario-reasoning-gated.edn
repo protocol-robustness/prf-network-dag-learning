@@ -1,0 +1,8 @@
+;; Overlay: policy whose original approval also requires reasoning to be retrievable.
+;; Expected: a new policy identity; D1 at reader cutoff 3 denied; the baseline is unchanged.
+{:schema :prf-ow-scenario-v1
+ :version "1"
+ :id :reasoning-gated
+ :base-root "sha256:a97ee96f6604f83cfb96472e1d363fa7e7eab4da0160a2b16395a957be5b2df6"
+ :policy :reasoning-gated-v2
+ :purposes [:reasoning :historical-decision]}
