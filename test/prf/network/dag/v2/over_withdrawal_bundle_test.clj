@@ -282,6 +282,28 @@
     (is (= 0 exit) out)
     (is (str/includes? out "true"))))
 
+(defn- netless-available? []
+  (try (let [p (.start (ProcessBuilder. ^java.util.List ["unshare" "-rn" "true"]))]
+         (zero? (.waitFor p)))
+       (catch Exception _ false)))
+
+(deftest ow-13-verification-needs-no-network
+  (if-not (netless-available?)
+    (println "NOT EXERCISED: unshare -rn unavailable, offline verification not tested on this host")
+    (let [java (str (System/getProperty "java.home") "/bin/java")
+          cp (str/join ":" (for [e (str/split (System/getProperty "java.class.path") #":")]
+                             (.getAbsolutePath (java.io.File. ^String e))))
+          form (format (str "(require 'prf.network.dag.v2.over-withdrawal-bundle) "
+                            "(let [r ((resolve 'prf.network.dag.v2.over-withdrawal-bundle/verify) %s %s)] "
+                            "(println (:valid? r)) (System/exit (if (:valid? r) 0 1)))")
+                       (pr-str (good-dir)) (pr-str (good-root)))
+          pb (doto (ProcessBuilder. ^java.util.List ["unshare" "-rn" java "-cp" cp "clojure.main" "-e" form])
+               (.directory (java.io.File. (str (u/temp-dir "prf-ow-netless-"))))
+               (.redirectErrorStream true))
+          p (.start pb) out (slurp (.getInputStream p))]
+      (is (= 0 (.waitFor p)) out)
+      (is (str/includes? out "true")))))
+
 (deftest ow-13-fresh-process-wrong-root-exits-nonzero
   (let [{:keys [exit out]} (fresh-verify (good-dir)
                                          (str "sha256:" (apply str (repeat 64 "0"))))]

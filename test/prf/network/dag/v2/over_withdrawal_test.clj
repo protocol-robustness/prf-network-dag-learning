@@ -224,6 +224,18 @@
       (is (= (o/policy-identity (get-in recs [:policies :whole-shares-and-full-cover-v1]))
              (get-in (o/original-decision ctx) [:policy :root]))))))
 
+(deftest ow-09-reassessment-policy-change
+  (let [overlay (scenario "scenario-reliance-tolerant.edn")
+        r (o/run-scenario c overlay)
+        tolerant (o/scenario-ctx c recs overlay)]
+    (is (= :accepted (:status r)))
+    (is (= [{:at [3 4] :key :reliance :baseline :reject-fresh-reliance :scenario :permit}] (:delta r)))
+    (is (not= (:policy-identity r) (:baseline-policy-identity r)))
+    (testing "D1 and the historical replay are untouched"
+      (is (= :approve (:d1 (o/summary tolerant 1 3))))
+      (is (= (:conclusion (o/original-decision ctx)) (:conclusion (o/original-decision tolerant))))
+      (is (= :reject-fresh-reliance (:reliance (o/summary ctx 3 4)))))))
+
 ;; ------------------------------------------------------------ OW-12
 
 (deftest ow-12-decision-1-with-readers-3-and-4

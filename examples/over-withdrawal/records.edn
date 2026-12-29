@@ -14,6 +14,10 @@
   :reasoning-gated-v2
   {:approve [:p1 :p2 :p5],
    :reassess [:p4],
+   :revision-link-required? false},
+  :reliance-tolerant-v2
+  {:approve [:p1 :p2],
+   :reassess [],
    :revision-link-required? false}},
  :repair
  {:type :restore-original-bytes,

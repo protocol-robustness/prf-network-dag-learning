@@ -1,0 +1,9 @@
+;; Overlay: a reassessment policy that requires no mandatory premise for renewed reliance.
+;; Expected: a new policy identity; D2 flips from reject to permit at decision cutoff 3 (reader 4);
+;; D1 stays approved and the historical replay still uses the original policy.
+{:schema :prf-ow-scenario-v1
+ :version "1"
+ :id :reliance-tolerant
+ :base-root "sha256:a97ee96f6604f83cfb96472e1d363fa7e7eab4da0160a2b16395a957be5b2df6"
+ :policy :reliance-tolerant-v2
+ :purposes [:reasoning :historical-decision]}
