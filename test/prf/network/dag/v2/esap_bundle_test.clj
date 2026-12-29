@@ -6,10 +6,13 @@
    recorded facts must fail on recomputation). Reordered equivalent inputs
    verify identically. ESAP-30 verifies the bundle in a fresh JVM from the
    bundle directory alone. ESAP-31 rejects a tampered bundle, including from
-   the fresh process."
+   the fresh process. ESAP-35 checks that a wrong external root exits nonzero
+   in a fresh process. ESAP-36..38 attack the overturned-observation and
+   sponsored-principal records of the saved bundle."
   (:require [clojure.test :refer [deftest is testing]]
             [prf.network.dag.v2.bundle :as bundle]
             [prf.network.dag.v2.esap-bundle :as eb]
+            [prf.network.dag.v2.esap-fixture :as f]
             [prf.network.dag.v2.util :as u]
             [prf.network.dag.v2.verify :as verify])
   (:import [java.nio.file Files OpenOption]))
@@ -186,3 +189,55 @@
           {:keys [exit out]} (fresh-verify out)]
       (is (not (zero? exit)) out)
       (is (re-find #"INVALID" out)))))
+
+;; ----------------------------------- reviewer decisions (ESAP-35 onward)
+
+(defn- with-judgement [files id f]
+  (put-edn files "judgements.edn"
+           (mapv #(if (= id (:id %)) (f %) %) (edn-of files "judgements.edn"))))
+
+(deftest ESAP-35-cli-wrong-external-root-exits-nonzero
+  (testing "a fresh process given a wrong external root exits nonzero and prints INVALID"
+    (let [{:keys [exit out]} (fresh-verify (good-dir) zero-root)]
+      (is (not (zero? exit)) out)
+      (is (re-find #"INVALID" out))
+      (is (re-find #"bundle/untrusted-root|untrusted-root|bundle-integrity" out)))))
+
+(deftest ESAP-36-resealed-reassessment-tamper-rejected
+  (testing "the reassessment hides its excluded objection: replay refuses the recorded result"
+    (let [out (reseal! "hidden-exclusion"
+                       #(with-judgement % "F1-reassessed"
+                          (fn [j] (update j :determination assoc :excluded-inputs []))))
+          res (verify/verify-bundle out)]
+      (is (not (:valid? res)))
+      (is (check-failed? res :judgement-replay))
+      (is (check-failed? res :overturned-reassessment))))
+  (testing "the original is presented as if the objection had been known at its cutoff"
+    (let [out (reseal! "early-objection"
+                       #(with-judgement % "F1-original"
+                          (fn [j] (update j :rows (fn [rows] (mapv (fn [r] (if (= :Y (:group r))
+                                                                             (assoc r :challenge {:status :upheld :at 6 :known-at 6})
+                                                                             r))
+                                                                   rows))))))
+          res (verify/verify-bundle out)]
+      (is (not (:valid? res)))
+      (is (check-failed? res :judgement-replay)))))
+
+(deftest ESAP-37-resealed-sponsored-principal-tamper-rejected
+  (let [out (reseal! "provider-takes-principal"
+                     #(with-judgement % "P3-success"
+                        (fn [j] (assoc-in j [:result :recipients :released-principal]
+                                          {:id :provider :role :provider :reason :principal/released-clear-success}))))
+        res (verify/verify-bundle out)]
+    (is (not (:valid? res)))
+    (is (check-failed? res :judgement-replay) "a provider recipient for third-party principal is not what the committed terms yield")
+    (is (check-failed? res :sponsored-principal-routing))))
+
+(deftest ESAP-38-good-bundle-records-both-decisions
+  (let [js (edn-of (files-of (good-dir)) "judgements.edn")
+        by (into {} (map (juxt :id identity) js))]
+    (is (= [0 50 0 0 100 0] (f/vec6 (:result (by "F1-original")))))
+    (is (= [0 50 0 100 0 0] (f/vec6 (:result (by "F1-reassessed")))))
+    (is (= :challenge/overturned (:reason (first (get-in by ["F1-reassessed" :determination :excluded-inputs])))))
+    (is (= :repair-reserve (get-in (by "P3-failure") [:result :recipients :repair-principal :role])))
+    (is (re-find #"simulated" (pr-str (get-in (by "F1-reassessed") [:result :reasons]))) "ruling status is named")))

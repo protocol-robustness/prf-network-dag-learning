@@ -108,6 +108,33 @@ Extract only after a second application consumes the same interface. Until then 
 | Appeal-bond kernel | `resolver-sim.economics.appeal-bond` (upstream already) | PRF framework | `build-policy`, `post`, `disposition`, `conservation-errors` | Not extracted. ESAP consumes it. A timeout or receipt extension is proposed only if a second application needs it |
 | Programme and liability key | `retention/make-programme`, `economic-key` | Application layer, shared only after the second consumer | `(programme-id, tranche, slot, epoch)` key and programme root | As for the determination vocabulary |
 
+## 5a. Reuse review and future reuse
+
+Review of `esap-bundle` against `bundle`, `verify`, `esap` and the stages, done
+after the reviewer decisions. Duplicated logic was removed where a small change
+was safe.
+
+| Finding | Action |
+|---|---|
+| The admission, determination and disposition pipeline ran in both the fixture `judge` and the bundle `replay`. | Extracted into `esap/adjudicate`. Both call it, so the replay cannot drift from the judgement path. |
+| The sponsor and collateral sums over the baseline were written out twice. | Extracted as `funded-of` and `posted-of`. |
+| A private `vec6` duplicated the fixture's amount vector. | Now the fixture's `vec6`. |
+| A small `check` helper is defined in both `verify` and `esap-bundle`. | Left. It is three lines and the two namespaces should not share a helper for it. |
+| `verify-bundle` reads the manifest to dispatch, and `esap-bundle/verify` reads it again. | Left. Passing the read bundle would change the verifier signature for a single extra read. |
+| The stage's comparison totals and the `esap` totals fold amounts the same way. | Left. The shapes differ (per-judgement amounts against per-policy totals) and the private `esap/totals` is not exported. |
+| Packaging goes through `bundle/write-bundle!` and `bundle/read-bundle`. | Already shared. No change. |
+
+Future reuse, without proposing a new framework. A second application could reuse
+the following as they stand, if it adopts the same bundle schema or the same
+interfaces: the bundle writer, reader and root (`bundle`); the artifact store,
+publication outcomes and transport fetch (`artifact`, `transport`); the canonical
+domain roots (`util/domain-root`); the policy resolver pattern, which fills
+defaults before hashing so that every committed term is in the root; and the
+pure `adjudicate` path. Not reusable yet: the research fixtures, the P0 to P3 and
+alt-failure vocabulary, the behaviour table, and the recovery choreography. The
+extraction criterion in section 5 still applies. A second consumer must exist
+before anything moves upstream.
+
 ## 6. Non-goals
 
 This version does not implement, and no document or test should describe it as implemented:

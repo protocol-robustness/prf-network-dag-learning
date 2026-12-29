@@ -3,6 +3,8 @@
 {:schema :esap-bond-policy/v1
  :observer-groups [:X :Y]
  :independent-observers 2
+ :same-controller :collapse-by-control-group
+ :authority-kind :simulated
  :authority-id "fixture-panel-v1"
  :retention-interval [1 3]
  :reward 50

@@ -8,8 +8,17 @@
    prf.network.dag.v2.retention, which is not modified and still rejects
    slashing. The bond is a separate policy with its own root.
 
+   Three evidence sets are kept apart. Historical evidence is every observation
+   recorded for a bond key by the cutoff, overturned or not. Admitted evidence
+   at a cutoff is the admitted rows in the window with the objection status
+   visible then.
+   Determination inputs are the admitted rows the determination consumed, which
+   exclude objections upheld by the cutoff. Excluded inputs are recorded with
+   their reasons.
+
    TEACHING FIXTURE. Simulated credits only. A disposition states what the
-   supplied observations and admitted ruling entitle at a cutoff. It does not
+   supplied observations and admitted ruling entitle at a cutoff. Every ruling
+   is simulated admissibility, not authenticated authority. It does not
    establish continuous custody, live storage, payment, or the physical truth
    of any network event. No Python runs at runtime."
   (:require [prf.network.dag.v2.retention :as ret]
@@ -29,6 +38,8 @@
    :coverage-scope :single-body
    :assigned-provider-count 1
    :independent-observers 2
+   :same-controller :collapse-by-control-group
+   :authority-kind :simulated
    :observation-close-tick 5
    :challenge-close-tick 6
    :fee-close-tick 7
@@ -41,7 +52,8 @@
    :funder-kind :provider
    :funder-id :none
    :recovery-beneficiary :repair-reserve
-   :refund-beneficiary :provider})
+   :refund-beneficiary :funder
+   :provider-may-receive-principal? false})
 
 (def mandatory-policy-keys
   [:observer-groups :authority-id :retention-interval :reward :collateral
@@ -56,8 +68,10 @@
          (<= observation-close-tick challenge-close-tick fee-close-tick lo hi resolution-tick))))
 
 (defn- policy-problems [{:keys [schema observer-groups independent-observers retention-interval
-                                reward collateral funder-kind unresolved-outcome findings
-                                artifact-root artifact-digest artifact-bytes authority-id] :as p}]
+                                reward collateral funder-kind funder-id unresolved-outcome findings
+                                artifact-root artifact-digest artifact-bytes authority-id
+                                authority-kind same-controller refund-beneficiary
+                                provider-may-receive-principal?] :as p}]
   (let [[from to] retention-interval]
     (cond-> []
       (not= policy-schema schema) (conj :policy/unsupported-schema)
@@ -69,9 +83,19 @@
                 (= (count observer-groups) (count (set observer-groups)))
                 (>= (count observer-groups) independent-observers)))
       (conj :policy/observer-groups)
+      (not (contains? #{:collapse-by-control-group :reject} same-controller)) (conj :policy/same-controller)
+      (not= :simulated authority-kind) (conj :policy/authority-kind)
       (not (string? authority-id)) (conj :policy/authority-id)
       (not (contains? #{:provider :third-party :none} funder-kind)) (conj :policy/funder-kind)
-      (not (contains? #{:release :hold :refund-to-sponsor} unresolved-outcome)) (conj :policy/unresolved-outcome)
+      (and (= :third-party funder-kind) (not (and (string? funder-id) (seq funder-id))))
+      (conj :policy/funder-id)
+      (not (contains? #{:release :hold} unresolved-outcome)) (conj :policy/unresolved-outcome)
+      (not (contains? #{:funder :provider} refund-beneficiary)) (conj :policy/refund-beneficiary)
+      (not (boolean? provider-may-receive-principal?)) (conj :policy/provider-principal-flag)
+      ;; Principal owned by an unrelated funder never reaches the provider unless committed.
+      (and (= :third-party funder-kind) (= :provider refund-beneficiary)
+           (not (true? provider-may-receive-principal?)))
+      (conj :policy/principal-to-provider-unauthorised)
       (not (map? findings)) (conj :policy/findings)
       (not (and (integer? from) (integer? to) (< from to))) (conj :policy/retention-interval)
       (not (tick-order-ok? p)) (conj :policy/tick-order))))
@@ -79,7 +103,8 @@
 (defn resolve-bond-policy
   "Fill explicit defaults before hashing, then validate. Returns
    {:policy p :policy-root r} or throws with the problem list. Any changed
-   default, including a pinned artifact identity, changes the root."
+   default, including a pinned artifact identity or a same-controller rule,
+   changes the root."
   [raw]
   (let [missing (remove #(contains? raw %) mandatory-policy-keys)
         p (merge policy-defaults raw)
@@ -116,11 +141,16 @@
 
 ;; -------------------------------------------------------------- admission
 
+(defn- rejected [acc o reason] (update acc :rejected conj {:observer o :reason reason}))
+
 (defn admit-observations
-  "Maps observer identities to control groups before settlement. A repeated
-   observer identity for the same bond key is rejected. Distinct observer
-   identities under one control group collapse to a single witness."
-  [{:keys [observer-groups]} observer-controllers rows]
+  "Maps observer identities to control groups before settlement. An observer
+   with no control relationship, or an unknown one, is rejected and never
+   corroborates. A control group outside the policy is rejected. A repeated
+   observer identity for the same bond key is rejected. A second observer under
+   a control group already admitted for the bond key collapses to one witness
+   under :collapse-by-control-group, or is rejected under :reject."
+  [{:keys [observer-groups same-controller]} observer-controllers rows]
   (reduce
    (fn [acc r]
      (let [o (:observer r)
@@ -128,10 +158,14 @@
            g (get observer-controllers o)
            same-key (filter #(= k (:bond-key-root %)) (:admitted acc))]
        (cond
-         (nil? g) (update acc :rejected conj {:observer o :reason :admission/unknown-observer})
-         (not (some #{g} observer-groups)) (update acc :rejected conj {:observer o :reason :admission/unknown-control-group})
-         (some #(= o (:observer %)) same-key) (update acc :rejected conj {:observer o :reason :admission/duplicate-observer})
-         (some #(= g (:group %)) same-key) (update acc :collapsed conj {:observer o :group g :reason :independence/same-controller-one-witness})
+         (nil? g) (rejected acc o :admission/unknown-observer)
+         (= :unknown g) (rejected acc o :admission/control-relationship-unknown)
+         (not (some #{g} observer-groups)) (rejected acc o :admission/unknown-control-group)
+         (some #(= o (:observer %)) same-key) (rejected acc o :admission/duplicate-observer)
+         (and (some #(= g (:group %)) same-key) (= :reject same-controller))
+         (rejected acc o :admission/same-controller-rejected)
+         (some #(= g (:group %)) same-key)
+         (update acc :collapsed conj {:observer o :group g :reason :independence/same-controller-one-witness})
          :else (update acc :admitted conj (assoc r :group g)))))
    {:admitted [] :rejected [] :collapsed []}
    ;; Canonical order, so the kept witness does not depend on input order.
@@ -149,70 +183,113 @@
         (= :successor reply-class) [:wrong :successor-substitution]
         :else [:wrong :corrupt-body]))
 
+(defn- observation-id
+  "Identity of one recorded observation under the evidence domain: bond key,
+   observer, received tick and reply digest. The objection is not part of the
+   identity, so a later challenge does not renumber the observation."
+  [r]
+  (u/domain-root evidence-domain [:observation (:bond-key-root r) (:observer r)
+                                  (:received r) (or (:reply-digest r) :unavailable)]))
+
+(defn- visible-challenge
+  "The objection on a row as known at a cutoff: raised by the challenge close
+   and known to the determination by the cutoff. An objection learnt later is
+   invisible at the earlier cutoff. Without :known-at it is known when raised."
+  [{:keys [challenge]} challenge-close cutoff]
+  (when (and challenge
+             (<= (:at challenge) challenge-close)
+             (<= (:known-at challenge (:at challenge)) cutoff))
+    challenge))
+
 (defn evidence-determination
-  "Closed evidence for one bond at a cutoff. Uses only observations received by
-   min(observation close, cutoff), and only objections raised by min(challenge
-   close, cutoff). Identical rows in any order give an identical root."
-  [{:keys [bond-key terms]} rows cutoff]
-  (let [{:keys [observer-groups observation-close-tick challenge-close-tick
-                artifact-digest] :as policy} (:policy terms)
-        bkr (:bond-key-root bond-key)
-        window (filter #(and (= bkr (:bond-key-root %))
-                             (<= (:received %) (min observation-close-tick cutoff)))
-                       rows)
-        live-challenge? (fn [r] (let [c (:challenge r)]
-                                  (and c (<= (:at c) (min challenge-close-tick cutoff)))))
-        overturned (filter #(and (live-challenge? %) (= :upheld (get-in % [:challenge :status]))) window)
-        considered (vec (remove (set overturned) window))
-        disputed (filter #(and (live-challenge? %) (= :open (get-in % [:challenge :status]))) considered)
-        groups (map :group considered)]
-    (when-not (= (count groups) (count (set groups)))
-      (throw (ex-info "Duplicate observer group in settlement input"
-                      {:reason :esap/duplicate-observer-group :groups (vec (sort groups))})))
-    (when-let [unknown (seq (remove (set observer-groups) groups))]
-      (throw (ex-info "Observer group outside the policy" {:reason :esap/unknown-observer-group
-                                                            :groups (vec unknown)})))
-    (let [kinds (map #(row-state policy %) considered)
-          ok (filter #(= :ok (first %)) kinds)
-          wrong (filter #(= :wrong (first %)) kinds)
-          unknown (filter #(= :unknown (first %)) kinds)
-          wrong-causes (set (map second wrong))
-          corroborated-wrong? (and (empty? ok) (>= (count wrong) (:independent-observers policy)))
-          corroborated-timeout? (and (:timeout-counts-as-failure? policy) (empty? ok) (empty? wrong)
-                                     (>= (count unknown) (:timeout-groups-required policy)))
-          outcome (cond (seq disputed) :disputed
-                        corroborated-wrong? :corroborated-failure
-                        corroborated-timeout? :corroborated-failure
-                        (and (seq ok) (empty? wrong)) :clear-success
-                        :else :unknown)
-          cause (cond corroborated-wrong? (if (= 1 (count wrong-causes)) (first wrong-causes) :conflicting)
-                      corroborated-timeout? :unavailable
-                      (and (seq ok) (seq wrong)) :conflicting
-                      (seq wrong) :uncorroborated-adverse
-                      (seq unknown) :unavailable
-                      :else :none)
-          reasons (cond-> []
-                    (seq overturned) (conj :challenge/overturned-observation-excluded)
-                    (seq disputed) (conj :challenge/open-objection)
-                    :always (conj (case outcome
-                                    :disputed :evidence/disputed-pending-challenge
-                                    :corroborated-failure (if corroborated-wrong?
-                                                            :evidence/corroborated-wrong-bytes
-                                                            :evidence/corroborated-timeouts)
-                                    :clear-success :evidence/clear-success
-                                    :unknown (cond (and (seq ok) (seq wrong)) :evidence/conflicting-observations
-                                                   (seq wrong) :evidence/single-adverse-not-corroborated
-                                                   (seq unknown) :evidence/unavailable-not-failure
-                                                   :else :evidence/no-observations-in-window))))
-          evidence-root (u/domain-root evidence-domain
-                                       (vec (sort-by pr-str (map (fn [r] [(:group r) (:received r)
-                                                                          (or (:reply-digest r) :unavailable)])
-                                                                 considered))))
-          det {:bond-key-root bkr :cutoff cutoff :outcome outcome :cause cause
-               :evidence-root evidence-root :groups (vec (sort groups))
-               :considered-count (count considered) :overturned-count (count overturned)
-               :reasons reasons}]
-      (assoc det :determination-root (u/domain-root determination-domain det)))))
+  "Closed evidence for one bond at a cutoff. `admitted` are the rows that
+   passed admission; `recorded` is every row recorded for the bond key and
+   defaults to `admitted`. Three sets are distinguished:
+     :historical-evidence-root  every row recorded by the cutoff, overturned or
+                                not, with its objection as visible at the cutoff;
+     :admitted-evidence-root    admitted rows in the window with the objection
+                                status visible at the cutoff;
+     :evidence-root             determination inputs: admitted rows less those
+                                whose objection is upheld by the cutoff. The
+                                excluded rows are listed with their reasons.
+   Identical rows in any order give an identical root."
+  ([ob admitted cutoff] (evidence-determination ob admitted cutoff admitted))
+  ([{:keys [bond-key terms]} admitted cutoff recorded]
+   (let [{:keys [observer-groups observation-close-tick challenge-close-tick]} (:policy terms)
+         bkr (:bond-key-root bond-key)
+         mine? #(= bkr (:bond-key-root %))
+         window (filter #(and (mine? %) (<= (:received %) (min observation-close-tick cutoff))) admitted)
+         status (fn [r] (:status (visible-challenge r challenge-close-tick cutoff)))
+         overturned (vec (filter #(= :upheld (status %)) window))
+         considered (vec (remove #(= :upheld (status %)) window))
+         disputed (filter #(= :open (status %)) considered)
+         groups (map :group considered)
+         historical (vec (sort-by pr-str
+                                  (for [r recorded :when (and (mine? r) (<= (:received r) cutoff))]
+                                    [(observation-id r) (visible-challenge r challenge-close-tick cutoff)])))
+         admitted-root (u/domain-root evidence-domain
+                                      [:admitted-at-cutoff
+                                       (vec (sort-by pr-str (for [r window] [(observation-id r) (status r)])))])
+         excluded (vec (sort-by :observation-id
+                                (for [r overturned]
+                                  {:observation-id (observation-id r) :observer (:observer r)
+                                   :reason :challenge/overturned
+                                   :challenge-at (get-in r [:challenge :at])
+                                   :known-at (get-in r [:challenge :known-at]
+                                                     (get-in r [:challenge :at]))})))]
+     (when-not (= (count groups) (count (set groups)))
+       (throw (ex-info "Duplicate observer group in settlement input"
+                       {:reason :esap/duplicate-observer-group :groups (vec (sort groups))})))
+     (when-let [unknown (seq (remove (set observer-groups) groups))]
+       (throw (ex-info "Observer group outside the policy" {:reason :esap/unknown-observer-group
+                                                             :groups (vec unknown)})))
+     (let [policy (:policy terms)
+           kinds (map #(row-state policy %) considered)
+           ok (filter #(= :ok (first %)) kinds)
+           wrong (filter #(= :wrong (first %)) kinds)
+           unknown (filter #(= :unknown (first %)) kinds)
+           wrong-causes (set (map second wrong))
+           corroborated-wrong? (and (empty? ok) (>= (count wrong) (:independent-observers policy)))
+           corroborated-timeout? (and (:timeout-counts-as-failure? policy) (empty? ok) (empty? wrong)
+                                      (>= (count unknown) (:timeout-groups-required policy)))
+           outcome (cond (seq disputed) :disputed
+                         corroborated-wrong? :corroborated-failure
+                         corroborated-timeout? :corroborated-failure
+                         (and (seq ok) (empty? wrong)) :clear-success
+                         :else :unknown)
+           cause (cond corroborated-wrong? (if (= 1 (count wrong-causes)) (first wrong-causes) :conflicting)
+                       corroborated-timeout? :unavailable
+                       (and (seq ok) (seq wrong)) :conflicting
+                       (seq wrong) :uncorroborated-adverse
+                       (seq unknown) :unavailable
+                       :else :none)
+           reasons (cond-> []
+                     (seq overturned) (conj :challenge/overturned-observation-excluded)
+                     (seq disputed) (conj :challenge/open-objection)
+                     :always (conj (case outcome
+                                     :disputed :evidence/disputed-pending-challenge
+                                     :corroborated-failure (if corroborated-wrong?
+                                                             :evidence/corroborated-wrong-bytes
+                                                             :evidence/corroborated-timeouts)
+                                     :clear-success :evidence/clear-success
+                                     :unknown (cond (and (seq ok) (seq wrong)) :evidence/conflicting-observations
+                                                    (seq wrong) :evidence/single-adverse-not-corroborated
+                                                    (seq unknown) :evidence/unavailable-not-failure
+                                                    :else :evidence/no-observations-in-window))))
+           evidence-root (u/domain-root evidence-domain
+                                        (vec (sort-by pr-str (map (fn [r] [(:group r) (:received r)
+                                                                           (or (:reply-digest r) :unavailable)])
+                                                                  considered))))
+           det {:bond-key-root bkr :cutoff cutoff :outcome outcome :cause cause
+                :evidence-root evidence-root
+                :historical-evidence-root (u/domain-root evidence-domain [:historical historical])
+                :admitted-evidence-root admitted-root
+                :input-ids (vec (sort (map observation-id considered)))
+                :excluded-inputs excluded
+                :groups (vec (sort groups))
+                :considered-count (count considered) :overturned-count (count overturned)
+                :reasons reasons}]
+       (assoc det :determination-root (u/domain-root determination-domain det))))))
 
 ;; ------------------------------------------------------------------ ruling
 
@@ -263,13 +340,32 @@
   [{:keys [terms]} det cutoff]
   (fee-amounts (:policy terms) det cutoff))
 
+;; ------------------------------------------------------------ recipients
+
+(defn- funder-party
+  "The party that owns the posted principal, by committed funder kind."
+  [{:keys [funder-kind funder-id]}]
+  (case funder-kind
+    :provider {:id :provider :role :provider}
+    :third-party {:id funder-id :role :third-party-funder}
+    {:id :none :role :none}))
+
+(defn- refund-party
+  "The committed refund beneficiary for released principal. A provider is named
+   here only when the policy authorises it (see resolve-bond-policy)."
+  [policy]
+  (if (= :provider (:refund-beneficiary policy))
+    {:id :provider :role :provider}
+    (funder-party policy)))
+
 ;; ------------------------------------------------------------ disposition
 
 (defn persistence-disposition
   "Projects one bond obligation, its evidence determination, an optional
    ruling and a cutoff into a proposed disposition. Pure. Throws if the bond
-   key, the policy root or the cutoff do not belong together."
-  [{:keys [bond-key terms] :as obligation} det decision cutoff]
+   key, the policy root or the cutoff do not belong together. `:recipients`
+   gives, for each flow, the recipient identity and role and the reason."
+  [{:keys [bond-key terms]} det decision cutoff]
   (let [policy (get-in terms [:policy])
         {:keys [collateral fee-close-tick resolution-tick unresolved-outcome]} policy
         outcome (:outcome det)]
@@ -307,9 +403,18 @@
                                  (and (= :hold unresolved-outcome) (>= cutoff resolution-tick))
                                  :principal/held-unresolved-for-refund
                                  :else :principal/held-pending-ruling-or-close)
+          recipients {:earned (assoc {:id :provider :role :provider} :reason fee-reason)
+                      :returned-fee (assoc {:id :sponsor :role :sponsor} :reason fee-reason)
+                      :released-principal (assoc (refund-party policy) :reason principal-reason)
+                      :repair-principal (assoc {:id (:recovery-beneficiary policy) :role :repair-reserve}
+                                               :reason principal-reason)}
           ruling-reasons (cond admitted? [:ruling/admitted]
                                (or (= :corroborated-failure outcome) (some? decision)) rprobs
                                :else [])
+          authority-reasons (cond-> []
+                              (some? decision) (conj :authority/simulated-admissibility-not-authenticated)
+                              (and admitted? (= :unavailable (:cause det)))
+                              (conj :failure/unavailability-simulated-not-enforceable))
           conservation-ok? (and (= (:reward policy) (+ (:earned fee) (:returned-fee fee) (:held-fee fee)))
                                 (= collateral (+ released repair held-principal))
                                 (every? #(not (neg? %)) (vals amounts)))]
@@ -319,19 +424,28 @@
        :cutoff cutoff
        :outcome outcome
        :amounts amounts
-       :recipients {:earned :provider
-                    :returned-fee :sponsor
-                    :released-principal (cond clear-release? (:refund-beneficiary policy)
-                                              (= :refund-to-sponsor unresolved-outcome) :sponsor
-                                              :else (:refund-beneficiary policy))
-                    :repair-principal (:recovery-beneficiary policy)}
+       :recipients recipients
        :supporting {:bond-key-root (:bond-key-root bond-key)
                     :liability-key (:liability-key bond-key)
                     :policy-root (:policy-root bond-key)
                     :determination-root (:determination-root det)
                     :evidence-root (:evidence-root det)
+                    :historical-evidence-root (:historical-evidence-root det)
+                    :authority {:kind (:authority-kind policy) :id (:authority-id policy)}
                     :decision-root (if decision (u/domain-root decision-domain decision) :none)}
-       :reasons (vec (concat (:reasons det) [fee-reason principal-reason] ruling-reasons))})))
+       :reasons (vec (concat (:reasons det) [fee-reason principal-reason] ruling-reasons authority-reasons))})))
+
+(defn adjudicate
+  "One obligation at one cutoff, pure: admission over the recorded rows, the
+   determination, and the disposition under a ruling. `decision` is a ruling,
+   nil, or a function of the determination returning the ruling to apply. The
+   fixture judge and the bundle replay both run this path."
+  [ob controllers recorded cutoff decision]
+  (let [adm (admit-observations (get-in ob [:terms :policy]) controllers recorded)
+        det (evidence-determination ob (:admitted adm) cutoff recorded)
+        dec (if (fn? decision) (decision det) decision)]
+    {:admission adm :determination det :decision dec
+     :result (persistence-disposition ob det dec cutoff)}))
 
 ;; ------------------------------------------------------------- finalise
 
@@ -355,7 +469,8 @@
    observed facts settle under each policy; it does not show that a rational
    provider prefers to serve. Outage, collusion, shared backends and
    replacement costs are not modelled, and the behaviour table below records
-   distinguishability by evidence, not payoff.")
+   distinguishability by evidence, not payoff. Rulings are simulated admissibility,
+   not authenticated authority, so a timeout is not an enforceable breach.")
 
 (def provider-behaviours
   "Judgements about what the evidence can tell apart. Not a payoff model."
@@ -386,8 +501,8 @@
    and epoch. Each policy binds them to its own bond keys, so roots differ but
    counts are comparable. Facts: {:cutoff n :observations [...] :decisions [...]}
    where a decision names its slot, epoch, finality, finding, tick and authority.
-   Returns, per policy, totals, disposition counts, and whether the fee totals
-   equal the fee-only control."
+   Returns, per policy, totals, disposition counts, the authority kind, and
+   whether the fee totals equal the fee-only control."
   [programme observer-controllers named-policies {:keys [cutoff observations decisions]}]
   (into (sorted-map)
         (for [[policy-name resolved] named-policies]
@@ -397,21 +512,21 @@
                  (for [[s e] pairs]
                    (let [bk (bond-key programme s e resolved)
                          ob (obligation bk resolved)
-                         rows (for [o observations :when (and (= s (:slot o)) (= e (:epoch o)))]
-                                (assoc o :bond-key-root (:bond-key-root bk)))
-                         adm (admit-observations (:policy resolved) observer-controllers rows)
-                         det (evidence-determination ob (:admitted adm) cutoff)
-                         dec (some (fn [d] (when (and (= s (:slot d)) (= e (:epoch d)))
-                                             (assoc d :bond-key-root (:bond-key-root bk)
-                                                    :evidence-root (:evidence-root det))))
-                                   decisions)
-                         res (persistence-disposition ob det dec cutoff)]
-                     {:slot s :epoch e :det det :fee (fee-only ob det cutoff)
-                      :disposition (:disposition res) :amounts (:amounts res)})))
+                         rows (vec (for [o observations :when (and (= s (:slot o)) (= e (:epoch o)))]
+                                     (assoc o :bond-key-root (:bond-key-root bk))))
+                         decide (fn [det]
+                                  (some (fn [d] (when (and (= s (:slot d)) (= e (:epoch d)))
+                                                  (assoc d :bond-key-root (:bond-key-root bk)
+                                                         :evidence-root (:evidence-root det))))
+                                        decisions))
+                         {:keys [determination result]} (adjudicate ob observer-controllers rows cutoff decide)]
+                     {:slot s :epoch e :det determination :fee (fee-only ob determination cutoff)
+                      :disposition (:disposition result) :amounts (:amounts result)})))
                 t (totals results)]
             [policy-name {:totals (select-keys t [:earned :returned-fee :held-fee
                                                   :released-principal :repair-principal :held-principal])
                           :dispositions (frequencies (map :disposition results))
+                          :authority-kind (get-in resolved [:policy :authority-kind])
                           :fee-identical? (every? (fn [{:keys [fee amounts]}]
                                                     (= fee (select-keys amounts [:earned :returned-fee :held-fee])))
                                                   results)

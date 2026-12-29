@@ -41,6 +41,10 @@
              "F1-cutoff-8" [0 50 0 0 100 0]
              "F1-cutoff-6" [0 0 50 0 0 100]
              "F2-permanent-loss" [0 50 0 100 0 0]
+             "F1-original" [0 50 0 0 100 0]
+             "F1-reassessed" [0 50 0 100 0 0]
+             "P3-success" [50 0 0 100 0 0]
+             "P3-failure" [0 50 0 0 100 0]
              "generic-exact" [50 0 0 100 0 0]
              "generic-corrupt" [0 50 0 100 0 0]}
    :baseline-ids ["E1" "F1" "E2" "F2"]
@@ -66,12 +70,15 @@
 (defn- record-for [policy arts]
   (if (= :generic policy) (:generic arts) (:c1 arts)))
 
-(defn- vec6 [result] (mapv #(get-in result [:amounts %]) f/vector-keys))
+(def ^:private vec6 f/vec6)
 
 (defn- totals-of [js]
   (zipmap f/vector-keys (reduce #(mapv + %1 (vec6 (:result %2))) [0 0 0 0 0 0] js)))
 
 (defn- baseline-of [ids js] (filter #(contains? (set ids) (:id %)) js))
+
+(defn- funded-of [t] (+ (:earned t) (:returned-fee t) (:held-fee t)))
+(defn- posted-of [t] (+ (:released-principal t) (:repair-principal t) (:held-principal t)))
 
 ;; ------------------------------------------------------------ 1 publish
 
@@ -150,6 +157,14 @@
      :rows rows :decision (:decision j)
      :admission (:admission j) :determination (:determination j) :result (:result j)}))
 
+(defn- challenged-f1
+  "F1 with a Y objection raised at 6 but known only at tick 11. Its objection is
+   upheld. At cutoff 9 it is not yet known; at cutoff 12 it is overturned."
+  [c2]
+  (let [ob (f/obligation :p2 :F 1)]
+    [(f/observe ob :X 4 c2)
+     (f/observe ob :Y 4 c2 {:challenge {:status :upheld :at 6 :known-at 11}})]))
+
 (defn- judgements
   [{:keys [c1 c2 recovered gen gen-bad]}]
   (let [j1 (judge* "E1" "C1 served by E, window 1" :p2 :E 1 9 (pair :p2 :E 1 c1 c1) {})
@@ -171,8 +186,18 @@
         g1 (judge* "generic-exact" "opaque archive, exact bytes" :generic :E 1 9
                    (pair :generic :E 1 gen gen) {})
         g2 (judge* "generic-corrupt" "opaque archive, one byte altered" :generic :E 1 9
-                   (pair :generic :E 1 gen-bad gen-bad) {})]
-    [j1 j2 j3 j4 j5 j6 j7 j8 j9 g1 g2]))
+                   (pair :generic :E 1 gen-bad gen-bad) {})
+        ;; Original determination, then a successful objection, then reassessment.
+        orig (judge* "F1-original" "F1 adverse at cutoff 9; objection not yet known" :p2 :F 1 9
+                     (challenged-f1 c2) {})
+        reassessed (judge* "F1-reassessed" "F1 at cutoff 12; objection overturned; stale ruling offered"
+                           :p2 :F 1 12 (challenged-f1 c2) {:ruling (:decision orig)})
+        ;; Sponsored principal: P3 funder is a third party distinct from the provider.
+        p3-ok (judge* "P3-success" "sponsored principal, clear success, released to funder"
+                      :p3 :E 1 9 (pair :p3 :E 1 c1 c1) {})
+        p3-fail (judge* "P3-failure" "sponsored principal, admitted failure, repair reserve"
+                        :p3 :F 1 9 (pair :p3 :F 1 c2 c2) {})]
+    [j1 j2 j3 j4 j5 j6 j7 j8 j9 orig reassessed p3-ok p3-fail g1 g2]))
 
 ;; --------------------------------------------------------- comparison
 
@@ -230,21 +255,33 @@
       "6. Challenge and determination"
       (line "Y objection open at 6, read at 7" "F1-challenge-open")
       (line "Y objection upheld at 6, read at 9" "F1-challenge-upheld")
+      "6b. Overturned observation: original determination, challenge, reassessment"
+      (line "F1 at cutoff 9, objection not yet known" "F1-original")
+      (line "F1 at cutoff 12, objection overturned" "F1-reassessed")
+      (format "   historical evidence root %s" (get-in (by-id "F1-reassessed") [:determination :historical-evidence-root]))
+      (format "   original inputs %d, reassessed inputs %d, excluded %s"
+              (get-in (by-id "F1-original") [:determination :considered-count])
+              (get-in (by-id "F1-reassessed") [:determination :considered-count])
+              (pr-str (map #(select-keys % [:reason :challenge-at :known-at])
+                           (get-in (by-id "F1-reassessed") [:determination :excluded-inputs]))))
       "7. Comparative policies (same facts, see comparison.edn)"]
      (for [[k v] (:policies cmp)]
-       (format "   %-13s earned %3d returned %3d held %3d released %3d repair %3d"
+       (format "   %-13s earned %3d returned %3d held %3d released %3d repair %3d  [authority %s]"
                (name k) (get-in v [:totals :earned]) (get-in v [:totals :returned-fee])
                (get-in v [:totals :held-fee]) (get-in v [:totals :released-principal])
-               (get-in v [:totals :repair-principal])))
+               (get-in v [:totals :repair-principal]) (name (:authority-kind v))))
      ["   behaviour table (distinguishable by evidence?)"]
      (for [b e/provider-behaviours]
        (format "   %-24s %s" (name (:behaviour b)) (:distinguishable-by-evidence? b)))
      ["8. Collateral disposition (P2 baseline, simulated credits)"
       (money-line "E1 + F1 + E2 + F2" base)
       (format "   sponsor funded %d; collateral posted %d"
-              (+ (:earned (totals-of base)) (:returned-fee (totals-of base)) (:held-fee (totals-of base)))
-              (+ (:released-principal (totals-of base)) (:repair-principal (totals-of base))
-                 (:held-principal (totals-of base))))
+              (funded-of (totals-of base)) (posted-of (totals-of base)))
+      "8b. Sponsored principal (P3: funder is a third party, not the provider)"
+      (line "P3 clear success" "P3-success")
+      (format "   released principal to %s" (pr-str (get-in (by-id "P3-success") [:result :recipients :released-principal])))
+      (line "P3 admitted failure" "P3-failure")
+      (format "   repaired principal to %s" (pr-str (get-in (by-id "P3-failure") [:result :recipients :repair-principal])))
       "9. Recovery of C1 from an alternative source"]
      (for [s (:steps rec)]
        (format "   %-22s %-22s %s" (:source s) (name (or (:provider s) :none)) (name (:outcome s))))
@@ -328,16 +365,43 @@
        (catch clojure.lang.ExceptionInfo _ false)))
 
 (defn- replay
-  "The judgement path re-run from recorded inputs: bond key, admission,
-   determination, recorded ruling, persistence disposition."
+  "The judgement path re-run from recorded inputs through the same adjudication
+   the fixture uses: bond key, admission, determination, recorded ruling,
+   persistence disposition."
   [prog ctl terms {:keys [policy slot epoch cutoff rows decision]}]
   (let [t (terms policy)
         bk (e/bond-key prog slot epoch t)
-        ob (e/obligation bk t)
-        adm (e/admit-observations (:policy t) ctl rows)
-        det (e/evidence-determination ob (:admitted adm) cutoff)]
-    {:bond-key-root (:bond-key-root bk) :admission adm :determination det :decision decision
-     :result (e/persistence-disposition ob det decision cutoff)}))
+        ob (e/obligation bk t)]
+    (assoc (e/adjudicate ob ctl rows cutoff decision) :bond-key-root (:bond-key-root bk))))
+
+(defn- by-id-of [js id] (first (filter #(= id (:id %)) js)))
+
+(defn- overturn-ok?
+  "The original determination and its reassessment differ by the upheld
+   objection, which is now part of the recorded history. The reassessment's
+   inputs are the original's less the excluded row, and the stale ruling is
+   refused."
+  [js]
+  (let [o (:determination (by-id-of js "F1-original"))
+        r (:determination (by-id-of js "F1-reassessed"))
+        excluded (:excluded-inputs r)]
+    (and (= :corroborated-failure (:outcome o))
+         (= :unknown (:outcome r))
+         (not= (:historical-evidence-root o) (:historical-evidence-root r))
+         (= 1 (count excluded))
+         (every? #(= :challenge/overturned (:reason %)) excluded)
+         (= (set (:input-ids o)) (conj (set (:input-ids r)) (:observation-id (first excluded))))
+         (not= (:evidence-root o) (:evidence-root r))
+         (some #{:ruling/evidence-mismatch} (get-in (by-id-of js "F1-reassessed") [:result :reasons])))))
+
+(defn- sponsored-ok?
+  "The third-party funder receives released principal; the repair reserve
+   receives repaired principal; the provider receives neither."
+  [js]
+  (let [s (get-in (by-id-of js "P3-success") [:result :recipients :released-principal])
+        f (get-in (by-id-of js "P3-failure") [:result :recipients :repair-principal])]
+    (and (= {:id "sponsor-guarantor-example" :role :third-party-funder} (select-keys s [:id :role]))
+         (= {:id :repair-reserve :role :repair-reserve} (select-keys f [:id :role])))))
 
 (defn- replays-ok? [prog ctl terms j]
   (try (let [r (replay prog ctl terms j)]
@@ -376,6 +440,8 @@
                            :basis "one machine, one operator, synthetic observers and providers"}
    :continuous-availability {:status :not-established
                              :basis "observations are point-in-time; recovery is a single authorised fetch"}
+   :authenticated-authority {:status :not-established
+                             :basis "rulings are simulated admissibility (:authority-kind :simulated); no authenticated authority or signer"}
    :actual-economic-settlement {:status :not-established
                                 :basis "amounts are proposed dispositions in simulated credits; no payment or external ledger"}})
 
@@ -412,13 +478,12 @@
                            (check :reply-classification (every? #(classified-ok? % arts bodies) js))
                            (check :expected-outcomes
                                   (every? #(= (get-in exp [:vectors (:id %)]) (vec6 (:result %))) js))
+                           (check :overturned-reassessment (overturn-ok? js))
+                           (check :sponsored-principal-routing (sponsored-ok? js))
                            (check :baseline-totals
                                   (and (= (:baseline exp) (totals-of base))
-                                       (= (:sponsor-funded exp)
-                                          (+ (:earned (totals-of base)) (:returned-fee (totals-of base)) (:held-fee (totals-of base))))
-                                       (= (:collateral-posted exp)
-                                          (+ (:released-principal (totals-of base)) (:repair-principal (totals-of base))
-                                             (:held-principal (totals-of base))))))
+                                       (= (:sponsor-funded exp) (funded-of (totals-of base)))
+                                       (= (:collateral-posted exp) (posted-of (totals-of base)))))
                            (check :recorded-dispositions
                                   (and (= (:totals disp) (totals-of base))
                                        (= (:per-judgement disp) (into (sorted-map) (for [j js] [(:id j) (vec6 (:result j))])))))

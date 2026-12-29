@@ -1,6 +1,9 @@
 (ns prf.network.dag.v2.esap-test
   "Table-driven deterministic tests for ESAP scenarios ESAP-01..ESAP-34 and the
-   economic invariants checked over every scenario judgement.
+   economic invariants checked over every scenario judgement. ESAP-35..47 cover
+   the reviewer decisions: overturned observations and reassessment, same-controller
+   policy, unknown control relationships, sponsored principal routing, and simulated
+   authority.
 
    Reused, not duplicated: retention baseline 500/400/100/1000 and the
    fee-only ledger replay are established by acceptance t09 (golden run twice);
@@ -502,3 +505,182 @@
            report))
     (is (:dissent-available? (f/loss-report {:live live :reader [(root :C)] :historical [] :economic-final? false}))
         "a reader copy restores dissent without restoring live availability")))
+
+;; -------------------------------------- reviewer decisions (ESAP-35 onward)
+
+(defn- problems-of [thunk]
+  (try (thunk) nil
+       (catch clojure.lang.ExceptionInfo ex (:problems (ex-data ex)))))
+
+(defn- raw-with [k changes] (merge (f/raw-policy k) changes))
+
+(defn- obligation-of
+  "An obligation under a raw policy, for policies not in the named set."
+  [raw slot epoch]
+  (let [t (e/resolve-bond-policy raw)
+        bk (e/bond-key f/programme slot epoch t)]
+    (assoc (e/obligation bk t) :record (f/c1-record))))
+
+(deftest ESAP-35-overturned-observation-reassessment
+  (let [o (ob :p2 :F 1)
+        rows [(f/observe o :X 4 (c2))
+              (f/observe o :Y 4 (c2) {:challenge {:status :upheld :at 6 :known-at 11}})]
+        orig (f/judge o rows 9)
+        reassessed (f/judge o rows 12 {:ruling (:decision orig)})
+        od (:determination orig)
+        rd (:determination reassessed)
+        excluded (first (:excluded-inputs rd))]
+    (testing "original determination at cutoff 9: objection not yet known, adverse finding repaired"
+      (is (= :corroborated-failure (:outcome od)))
+      (is (= [0 50 0 0 100 0] (v6 orig)))
+      (is (empty? (:excluded-inputs od)))
+      (is (= 2 (:considered-count od)) "both observations are determination inputs"))
+    (testing "reassessment at cutoff 12: objection overturned, excluded with its reason"
+      (is (= :unknown (:outcome rd)))
+      (is (= 1 (count (:excluded-inputs rd))))
+      (is (= :challenge/overturned (:reason excluded)))
+      (is (= 1 (:considered-count rd)))
+      (is (= [0 50 0 100 0 0] (v6 reassessed))))
+    (testing "the excluded id is an input of the original and not of the reassessment"
+      (is (= (set (:input-ids od)) (conj (set (:input-ids rd)) (:observation-id excluded)))))
+    (testing "the historical root binds the objection once it is known, so the two roots differ"
+      (is (not= (:historical-evidence-root od) (:historical-evidence-root rd))))
+    (testing "the stale ruling is refused against the reassessed inputs, not silently reused"
+      (is (some #{:ruling/evidence-mismatch} (get-in reassessed [:result :reasons])))
+      (is (not= (:evidence-root od) (:evidence-root rd))))
+    (testing "the objection is not visible to the earlier cutoff, whatever its later status"
+      (is (= (v6 (f/judge o [(f/observe o :X 4 (c2))
+                             (f/observe o :Y 4 (c2) {:challenge {:status :upheld :at 6 :known-at 11}})]
+                          9))
+             [0 50 0 0 100 0])))))
+
+(deftest ESAP-36-objection-known-only-after-cutoff-is-not-admitted
+  (let [o (ob :p2 :F 1)
+        late (f/judge o [(f/observe o :X 4 (c2))
+                         (f/observe o :Y 4 (c2) {:challenge {:status :upheld :at 6 :known-at 10}})] 9)]
+    (is (= :corroborated-failure (get-in late [:determination :outcome])))
+    (is (empty? (get-in late [:determination :excluded-inputs])))))
+
+(deftest ESAP-37-same-controller-default-is-collapse-and-bound-into-root
+  (let [raw (f/raw-policy :p2)
+        root (fn [m] (:policy-root (e/resolve-bond-policy m)))
+        resolved (e/resolve-bond-policy raw)]
+    (is (= :collapse-by-control-group (get-in resolved [:policy :same-controller])))
+    (is (= (root raw) (root (assoc raw :same-controller :collapse-by-control-group)))
+        "an explicit default equals the default")
+    (is (not= (root raw) (root (assoc raw :same-controller :reject)))
+        "a different same-controller rule is a different policy root")
+    (is (= :policy/same-controller (first (problems-of #(e/resolve-bond-policy (assoc raw :same-controller :ignore)))))
+        "an unknown same-controller rule is refused")))
+
+(deftest ESAP-38-same-controller-reject-mode-and-duplicate-identity
+  (let [o (ob :p2 :E 1)
+        rejecting (assoc (:policy (f/policy :p2)) :same-controller :reject)
+        x1 (f/observe o :X 4 (c1))
+        x2 (f/observe o :X 4 (c1) {:observer :obs-x2})
+        dup (f/observe o :X 4 (c1))
+        collapsed (e/admit-observations (:policy (f/policy :p2)) f/controllers [x1 x2])
+        rejected (e/admit-observations rejecting f/controllers [x1 x2])]
+    (is (= 1 (count (:collapsed collapsed))) "default: second observer collapses")
+    (is (= [:admission/same-controller-rejected] (map :reason (:rejected rejected)))
+        "reject mode: the second observer under the same controller is refused")
+    (is (= [:admission/duplicate-observer]
+           (map :reason (:rejected (e/admit-observations (:policy (f/policy :p2)) f/controllers [x1 dup]))))
+        "a repeated observer identity is rejected in every mode")))
+
+(deftest ESAP-39-unknown-control-relationship-never-corroborates
+  (let [o (ob :p2 :F 1)
+        ctl (assoc f/controllers :obs-u :unknown)
+        rows [(f/observe o :X 4 (c2))
+              (f/observe o :Y 4 nil)
+              (f/observe o :X 4 (c2) {:observer :obs-u})]
+        adm (e/admit-observations (get-in o [:terms :policy]) ctl rows)
+        det (e/evidence-determination o (:admitted adm) 9)
+        j (e/adjudicate o ctl rows 9 nil)]
+    (is (= [:admission/control-relationship-unknown] (map :reason (:rejected adm)))
+        "the unknown observer is refused with its own reason")
+    (is (not= :corroborated-failure (:outcome det)) "one witness of wrong bytes is not corroboration")
+    (is (not-any? #(= :obs-u (:observer %)) (:admitted adm)) "no row from the unknown observer enters settlement")
+    (is (= [0 50 0 100 0 0] (f/vec6 (:result j))))))
+
+(deftest ESAP-40-unknown-observer-identity-does-not-corroborate
+  (let [o (ob :p2 :F 1)
+        rows [(f/observe o :X 4 (c2))
+              (f/observe o :Y 4 (c2) {:observer :obs-stranger})]
+        j (f/judge o rows 9)]
+    (is (= :admission/unknown-observer (:reason (first (get-in j [:admission :rejected])))))
+    (is (not= :corroborated-failure (get-in j [:determination :outcome]))
+        "a row from an observer with no control relationship gives no second group")
+    (is (= [0 50 0 100 0 0] (v6 j)))))
+
+(deftest ESAP-41-sponsored-principal-routes-to-third-party-funder
+  (let [o (ob :p3 :E 1)
+        j (f/judge o (rows2 o (c1) (c1) 4) 9)
+        released (get-in j [:result :recipients :released-principal])]
+    (is (= [50 0 0 100 0 0] (v6 j)))
+    (is (= {:id "sponsor-guarantor-example" :role :third-party-funder :reason :principal/released-clear-success}
+           released)
+        "success: the principal goes to the funder, not the provider")))
+
+(deftest ESAP-42-sponsored-principal-failure-goes-to-repair-reserve
+  (let [o (ob :p3 :F 1)
+        j (f/judge o (rows2 o (c2) (c2) 4) 9)]
+    (is (= [0 50 0 0 100 0] (v6 j)))
+    (is (= :repair-reserve (get-in j [:result :recipients :repair-principal :role])))
+    (is (= :principal/repaired-attributable-final-ruling
+           (get-in j [:result :recipients :repair-principal :reason])))))
+
+(deftest ESAP-43-provider-cannot-receive-unrelated-principal
+  (let [raw (f/raw-policy :p3)
+        problems (problems-of #(e/resolve-bond-policy (assoc raw :refund-beneficiary :provider)))]
+    (is (= [:policy/principal-to-provider-unauthorised] problems)
+        "routing a third-party principal to the provider is refused at resolution")
+    (is (= [:policy/funder-kind] (problems-of #(e/resolve-bond-policy (assoc raw :funder-kind :bank)))))
+    (is (= [:policy/unresolved-outcome]
+           (problems-of #(e/resolve-bond-policy (assoc raw :unresolved-outcome :refund-to-sponsor))))
+        "the retired sponsor-refund outcome is no longer a separate type")))
+
+(deftest ESAP-44-explicit-authorisation-permits-and-binds-into-root
+  (let [base (f/raw-policy :p3)
+        refused (e/resolve-bond-policy base)
+        authorised-raw (raw-with :p3 {:refund-beneficiary :provider :provider-may-receive-principal? true})
+        authorised (e/resolve-bond-policy authorised-raw)
+        o (obligation-of authorised-raw :E 1)
+        j (f/judge o (rows2 o (c1) (c1) 4) 9)]
+    (is (true? (get-in authorised [:policy :provider-may-receive-principal?])))
+    (is (not= (:policy-root refused) (:policy-root authorised))
+        "the authorisation is in the policy root")
+    (is (= {:id :provider :role :provider}
+           (select-keys (get-in j [:result :recipients :released-principal]) [:id :role]))
+        "with committed authorisation the provider may receive it")
+    (is (not= (get-in (f/obligation :p3 :E 1) [:bond-key :bond-key-root])
+              (get-in o [:bond-key :bond-key-root]))
+        "authorised terms are a different obligation")))
+
+(deftest ESAP-45-alt-failure-is-simulated-admissibility
+  (let [o (ob :alt-failure :F 1)
+        j (f/judge o [(f/observe o :X 4 nil) (f/observe o :Y 4 nil)] 9)
+        reasons (set (get-in j [:result :reasons]))]
+    (is (= :simulated (get-in o [:terms :policy :authority-kind])))
+    (is (= [0 50 0 0 100 0] (v6 j)) "the simulated ruling admits repair for two timeouts")
+    (is (contains? reasons :authority/simulated-admissibility-not-authenticated)
+        "the output says the ruling is not authenticated authority")
+    (is (contains? reasons :failure/unavailability-simulated-not-enforceable)
+        "the output does not present a timeout as an enforceable breach")
+    (is (= {:kind :simulated :id "fixture-panel-v1"} (get-in j [:result :supporting :authority])))))
+
+(deftest ESAP-46-timeouts-never-count-under-default-policy
+  (let [o (ob :p2 :F 1)
+        j (f/judge o [(f/observe o :X 4 nil) (f/observe o :Y 4 nil)] 9)]
+    (is (not= :corroborated-failure (get-in j [:determination :outcome])))
+    (is (not (contains? (set (get-in j [:result :reasons])) :failure/unavailability-simulated-not-enforceable)))))
+
+(deftest ESAP-47-historical-determination-reproduces-at-its-cutoff
+  (let [o (ob :p2 :F 2)
+        rows (rows2 o (c2) (c2) 4)
+        late (f/observe o :X 12 (c1))
+        at-9 (f/judge o rows 9)
+        with-late (f/judge o (conj rows late) 9)]
+    (is (= (:result at-9) (:result with-late)) "a row received after the cutoff does not alter the determination")
+    (is (= (:historical-evidence-root (:determination at-9))
+           (:historical-evidence-root (:determination with-late))))))

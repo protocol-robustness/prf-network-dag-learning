@@ -168,7 +168,9 @@
   {:bond-key-root (get-in ob [:bond-key :bond-key-root])
    :evidence-root (:evidence-root det)
    :authority-id (get-in ob [:terms :policy :authority-id])
-   :at 8 :final? true :finding :attributable-wrong-version})
+   :at 8 :final? true
+   ;; The finding the policy attributes to this determination's cause.
+   :finding (get-in ob [:terms :policy :findings (:cause det)])})
 
 (defn judge
   "Admission, determination, ruling and disposition for one bond at a cutoff.
@@ -176,14 +178,13 @@
    are merged into the default ruling, which is offered when the outcome is a
    corroborated failure or overrides are given."
   [ob rows cutoff & [{:keys [ruling ruling-overrides] :as opts}]]
-  (let [adm (esap/admit-observations (get-in ob [:terms :policy]) controllers rows)
-        det (esap/evidence-determination ob (:admitted adm) cutoff)
-        dec (cond (contains? opts :ruling) ruling
-                  (or (= :corroborated-failure (:outcome det)) (some? ruling-overrides))
-                  (merge (ruling-for ob det) ruling-overrides)
-                  :else nil)]
-    {:ob ob :rows rows :cutoff cutoff :admission adm :determination det :decision dec
-     :result (esap/persistence-disposition ob det dec cutoff)}))
+  (let [decide (if (contains? opts :ruling)
+                 ruling
+                 (fn [det]
+                   (when (or (= :corroborated-failure (:outcome det)) (some? ruling-overrides))
+                     (merge (ruling-for ob det) ruling-overrides))))]
+    (assoc (esap/adjudicate ob controllers rows cutoff decide)
+           :ob ob :rows rows :cutoff cutoff)))
 
 (def vector-keys [:earned :returned-fee :held-fee :released-principal :repair-principal :held-principal])
 
