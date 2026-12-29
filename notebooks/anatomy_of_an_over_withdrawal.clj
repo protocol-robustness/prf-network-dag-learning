@@ -1,79 +1,167 @@
 ;; # Anatomy of an Over-Withdrawal
 ;; **PRF Examinable Examples · OW-01 · 1.0.0**
 ;;
-;; Can the arithmetic be correct while the facility pays too much?
-;; Follow one recorded teaching case through four cutoffs. Each number is in
-;; simulated credits. The payout facility is separate from the funding record.
-;; It advances cash and cannot reverse those transfers in the primary branch.
+;; **Question.** How could a correct 70-credit allocation leave a 20-credit
+;; shortfall, what could the original approver have known, and which
+;; conclusions can a later reader still verify?
+;;
+;; All amounts are simulated credits. This notebook displays values computed by
+;; `prf.network.dag.v2.over-withdrawal-view` from a saved bundle that has passed
+;; `over-withdrawal-bundle/verify` against an external root. No cell computes a
+;; number. Labels say whether a value is **recorded** (in the verified saved
+;; report, or replayed from it) or **reader-selected** (recomputed from the
+;; same recorded inputs at a cutoff you chose).
+;;
+;;     PRF_OW_BUNDLE=/tmp/ow-out PRF_OW_ROOT=<external-root> \
+;;       clojure -M -e "(require '[nextjournal.clerk :as clerk]) (clerk/serve! {:port 7777 :browse? false}) (clerk/show! \"notebooks/anatomy_of_an_over_withdrawal.clj\")"
+;;
+;; Unset PRF_OW_BUNDLE shows the fixed teaching case, labelled unverified.
 (ns anatomy-of-an-over-withdrawal
-  (:require [prf.network.dag.v2.over-withdrawal :as ow]))
+  (:require [nextjournal.clerk :as clerk]
+            [prf.network.dag.v2.over-withdrawal-view :as v]))
 
-;; ## 1 · Establish the evidence
-;; Run from the repository root. The case is a fixed, digest-pinned EDN input.
-;; A gap suppresses the case results. The pin authenticates no person or event.
-(def study (ow/examine))
-(def c (:case study))
-(def result (:result study))
-(if result {:case (:case c) :sha256 ow/external-pin :unit (:unit c)} study)
+;; ## 0 · Evidence state
+;; Three states. Valid: every check passes against the external root. Missing:
+;; no bundle selected or directory absent. Invalid: a check fails, for example
+;; a raw edit, a resealed edit or a wrong root. Case-derived results appear only
+;; when valid.
+;; Reads the environment, so the cell is never served from Clerk's cache.
+^:nextjournal.clerk/no-cache
+(def ev (v/evidence (v/env-config)))
 
-;; ## 2 · Follow the original reasoning
-;; At T1 one observation supports a whole-unit plan. The rule requires
-;; proportional shares and enough recognised funding for all commitments.
-;; The reviewer objects to relying on a funding observation across domains.
-;; The original rule allows activation despite that risk. A later correction
-;; was not available at this cutoff.
-(when c (select-keys c [:beneficiaries :requests :approval :objection]))
-(:d1 result)
+(clerk/md (v/headline ev))
 
-;; ## 3 · Follow the money
-;; T2 records three concurrent payments with distinct receipt IDs.
-;; T3 introduces a correction effective for T1. Compare effective and known
-;; ticks. Replaying T1 must never select the later observation.
-(when c (select-keys c [:funding :payouts]))
-;; Read metrics left to right as aggregate excess, sum of individual excesses,
-;; and shortfall including open promises. They overlap. Never add them.
-(:timeline result)
+(clerk/table (if-let [cs (v/checks ev)]
+               {:head ["verifier check" "result"]
+                :rows (mapv (fn [{:keys [check ok?]}] [check (if ok? "ok" "FAIL")]) cs)}
+               {:head ["status"] :rows [[(str "state: " (name (:state ev)) ". " (:gap ev))]]}))
 
-;; ## 4 · Stop execution after each payment
-;; Counterfactuals below hold revised funding constant. Every row preserves
-;; unpaid original promises. Compare Alice alone with Alice plus Bob.
-;; A zero aggregate excess may hide a beneficiary already above her new share.
-(:branches result)
-;; Try another payment order by editing this vector and re-evaluating the cell.
-(def hypothetical [:pc :pb])
-(when c (ow/exposure c (-> c :funding last :amount) hypothetical))
+;; ### Fixed teaching case
+;; Shown only when no verified bundle is selected. These are teaching values
+;; from the repository file, not evidence of a run.
+(when (= :missing (:state ev))
+  (clerk/md "**Unverified fixed case.** Not evidence. Labelled for reading only."))
 
-;; ## 5 · Change what survives
-;; In a separate rollback branch both payments and the original approval are
-;; void. If only payments reverse and promises survive, use the first prefix
-;; above. A rollback of funding alone says nothing about payment survival.
-(:reversal result)
+(when (= :missing (:state ev))
+  (clerk/table {:head ["fixed-case timeline entry" "value"]
+                :rows (mapv (fn [x] [(pr-str (:cutoff x)) (pr-str (dissoc x :cutoff))])
+                            (get-in ev [:fixed :result :timeline]))}))
 
-;; ## 6 · Reach a conclusion without its objection?
-;; At T3 the teaching archive loses the original objection. The local case
-;; retains the text so we can simulate the missing remote path. A complete
-;; local replay does not imply that another reader can fetch it.
-(when c (into {} (for [p [:allocation :reasoning :decision]] [p (ow/reach c p 3)])))
+;; ## 1 · Historical decision D1 at T1 (recorded)
+;; At T1 one funding observation recognised 70. The policy approves whole shares
+;; when recognised funding covers every commitment. The reviewer's objection
+;; was known at T1 and is carried in the reasoning. D1 is replayed at its own
+;; cutoff and does not change later.
+(clerk/md "**Recorded.** Original approval D1 at its cutoff T1.")
+(clerk/code (pr-str (v/when-valid ev v/d1)))
 
-;; ## 7 · Who is responsible for the missing original?
-;; The subscriber sees two contractors. Follow paths to the final store.
-;; One shared backend fails the two-store requirement even before the outage.
-;; The primary remains responsible. T4 models a verified replacement and
-;; restoration. These are fixture assumptions, not measured independence.
-(:subscription c)
-(when c (mapv #(ow/archive c %) [1 3 4]))
+;; ## 2 · Reassessment D2 under F2 (recorded)
+;; At T3 a later funding observation recognised 50, effective from T1. D2 is a
+;; new record that links to D1 and to the revision it replaces. It denies fresh
+;; reliance on the same plan. D1 is not rewritten.
+(clerk/md "**Recorded.** Reassessment D2 at T3, linked to D1.")
+(clerk/code (pr-str (v/when-valid ev v/d2)))
 
-;; ## 8 · Inspect the economics separately
-;; Optional ESAP evidence comes from a different, independently verified run.
-;; Its fee and principal flows never count as withdrawal funding. A gap here
-;; must remain visible even if the withdrawal example passes.
-(ow/esap-context (System/getenv "PRF_ESAP_BUNDLE") (System/getenv "PRF_ESAP_ROOT"))
+;; ## 3 · Payment subsets at the revised funding (recorded)
+;; Every surviving subset of the three receipts at F2 = 50, plus the void row.
+;; Paid and open are the real payments and unpaid promises. The three metrics
+;; overlap and are never added together.
+(clerk/md "**Recorded.** Order-invariance table at the revised funding. The verified table is the one the evaluator replayed.")
+(clerk/table (v/table-or-gap ev
+               (fn [e] (let [s (v/subsets e)]
+                         {:head ["subset" "receipts" "paid" "open" "aggregate excess" "individual excess" "committed shortfall"]
+                          :rows (mapv (juxt (comp name :subset) (comp pr-str :receipts) :paid :open
+                                            :aggregate :individual :committed)
+                                      (:rows s))}))))
 
-;; ## 9 · Reassess without rewriting history
-;; The correction alone is enough to reject fresh reliance on the original
-;; plan. The reasoning audit remains incomplete until recovery. Restoring
-;; dissent does not move money, cancel claims or repair the funding shortfall.
-(select-keys result [:d1 :d2])
-;; Exercise: compare T1 with T4, then remove the objection from the set of
-;; reachable dependencies again. Which verdict changes? Full examination of
-;; the original decision changes. Funding sufficiency does not.
+;; ### Select a payment subset
+;; Edit `selected-receipts` and `selected-funding` and re-evaluate this cell.
+;; `selected-funding` nil means the revised amount F2. A subset in the table at
+;; F2 is recorded. Any other subset or funding is hypothetical.
+(def selected-receipts [:pa :pc])
+(def selected-funding nil)
+
+(clerk/table (v/table-or-gap ev
+               (fn [e] (let [s (v/selection e {:receipts selected-receipts :funding selected-funding})]
+                         {:head ["basis" "receipts" "funding" "paid" "open" "aggregate excess" "individual excess" "committed shortfall"]
+                          :rows [[(name (:basis s)) (pr-str (:receipts s)) (:funding s) (:paid s) (:open s)
+                                  (:aggregate-excess s) (:individual-excess s) (:committed-shortfall s)]]}))))
+
+;; ## 4 · Alice plus Carol (recorded, highlighted)
+;; Alice and Carol have surviving receipts. Aggregate excess is zero, but the
+;; individual excess is 14 and the committed shortfall is 20. Zero aggregate
+;; excess can hide a beneficiary already above her revised share.
+(clerk/md "### Alice plus Carol · recorded")
+(clerk/table (v/table-or-gap ev
+               (fn [e] (let [s (v/alice-carol e)]
+                         {:head ["measure" "credits" "reading"]
+                          :rows [["aggregate excess" (:aggregate-excess s) "total paid above recognised funding"]
+                                 ["individual excess" (:individual-excess s) "sum of payments above each revised share"]
+                                 ["committed shortfall" (:committed-shortfall s) "paid plus unpaid promises above funding"]]}))))
+
+;; ## 5 · Examination cutoffs (decision T1, reader cutoffs 1 to 4)
+;; `decision-cutoff` fixes the historical decision. `reader-cutoff` is the
+;; moment of retrieval. A pair the saved report records is labelled recorded.
+;; Any other pair, such as reader cutoff 2, is reader-selected: recomputed by
+;; the evaluator from the same recorded probes.
+(def decision-cutoff 1)
+(def reader-cutoff 4)
+
+(clerk/md "### Selected examination")
+(clerk/table (v/table-or-gap ev
+               (fn [e] (let [x (v/cutoff e {:decision decision-cutoff :reader reader-cutoff})]
+                         (if (:error x)
+                           {:head ["error"] :rows [[(:error x)]]}
+                           {:head ["field" "value"]
+                            :rows [["basis" (name (:basis x))]
+                                   ["decision cutoff" (:decision-cutoff x)]
+                                   ["reader cutoff" (:reader-cutoff x)]
+                                   ["conclusion" (name (:conclusion x))]
+                                   ["reliance" (name (:reliance x))]
+                                   ["selected funding" (name (:selected x))]
+                                   ["arithmetic complete" (:arithmetic-complete? x)]
+                                   ["reasoning complete" (:reasoning-complete? x)]
+                                   ["objection retrieval" (name (or (:objection-status x) :unobserved))]]})))))
+
+(clerk/md "### D1 examined at every reader cutoff")
+(clerk/table (v/table-or-gap ev
+               (fn [e] {:head ["reader cutoff" "basis" "objection" "arithmetic" "reasoning" "historical decision" "conclusion"]
+                        :rows (mapv (fn [r] [(:reader-cutoff r) (name (:basis r)) (name (or (:objection r) :unobserved))
+                                             (:arithmetic r) (:reasoning r) (:historical-decision r)
+                                             (name (:conclusion r))])
+                                    (v/cutoff-table e 1))})))
+
+;; ## 6 · Reasoning coverage and objection retrieval (recorded)
+;; Each purpose is complete only when every member it needs is verified at that
+;; reader cutoff. Unknown and missing evidence never satisfies a gate.
+(clerk/table (v/table-or-gap ev
+               (fn [e] (let [x (v/cutoff e {:decision decision-cutoff :reader reader-cutoff})]
+                         {:head ["purpose" "complete" "missing members"]
+                          :rows (mapv (fn [[p r]] [(name p) (:complete? r) (pr-str (:missing r))])
+                                      (:reach x))}))))
+
+;; ## 7 · Subscription diversity, independent control and repair (recorded)
+;; Two distinct terminal stores is not the same as independent control. Control
+;; stays unknown until it is established. A repair obligation is one event with
+;; its own identity. Closure needs exact-byte retrieval.
+(clerk/table (v/table-or-gap ev
+               (fn [e] {:head ["cutoff" "in term" "distinct terminal stores" "required" "diversity met" "independent control" "original bytes" "repair obligations"]
+                        :rows (mapv (fn [r] [(:cutoff r) (:in-term r) (:distinct-terminals r) (:required r)
+                                             (:diversity-met? r) (name (:independent-control r))
+                                             (name (:original-bytes r)) (:repair-obligations r)])
+                                    (v/service-table e))})))
+
+;; ## 8 · Optional ESAP comparison
+;; A separate retention programme. Its amounts are comparison only and never
+;; OW funding. A gap here does not change the OW results above.
+(let [x (v/esap ev)]
+  (clerk/table {:head ["field" "value"]
+                :rows (vec (for [[k val] (dissoc x :comparison-only?)] [(name k) (pr-str val)]))}))
+
+;; ## 9 · What can still be verified
+;; Verified here: the saved bundle matches its external root and every
+;; recorded outcome is reproduced by replay. Not established: who ruled or
+;; authored the inputs, operational independence, continuous availability,
+;; and payment. Credits are simulated.
+;;
+;; Routes and the reproduction commands are in the README.

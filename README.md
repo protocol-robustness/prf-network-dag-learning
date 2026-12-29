@@ -1,4 +1,115 @@
-# PRF Network DAG Learning Example
+# PRF Examinable Examples: Anatomy of an Over-Withdrawal (OW-01)
+
+> Research preview. All amounts are simulated credits. The target name is
+> `prf-examinable-examples`. The repository is still `prf-network-dag-learning`,
+> and a remote rename is a separate, checked change (see
+> [the rename checklist](docs/PRF_EXAMINABLE_EXAMPLES_RENAME_CHECKLIST.md)).
+
+## The question
+
+**How could a correct 70-credit allocation leave a 20-credit shortfall, what could
+the original approver have known, and which conclusions can a later reader still
+verify?**
+
+Short answer, from the recorded case in [`examples/over-withdrawal/`](examples/over-withdrawal/case.edn):
+
+- At T1 one funding observation recognised 70. The approval splits it as whole
+  shares, 35, 21 and 14 for Alice, Bob and Carol. The rule and the aggregate
+  cover test passed under that observation.
+- At T3 a correction recognised 50, effective from T1. The revised target is
+  25, 15 and 10. The approver's decision D1 is kept unchanged. A reassessment
+  D2 rejects fresh reliance on the same plan.
+- **Alice plus Carol** is the case to read first. They receive 49, 21 is still
+  promised, and the result is 0 aggregate excess, 14 individual excess and a
+  20 committed shortfall. The three measures overlap, so never add them.
+- What a later reader can still verify is the arithmetic, the replay of D1 and
+  D2 from recorded inputs, and whether the objection can be retrieved at each
+  cutoff. Authorship, independent operation, continuous availability and
+  payment are not established.
+
+## Shortest working route
+
+Run from the repository root with Java 17+ and the Clojure CLI.
+
+```sh
+# 1. Tests for this example (the full suite is `clojure -M:test`, about 4 minutes)
+clojure -M -e '(require (quote prf.network.dag.v2.over-withdrawal-test)) (let [r (clojure.test/run-tests (quote prf.network.dag.v2.over-withdrawal-test))] (System/exit (if (clojure.test/successful? r) 0 1)))'
+
+# 2. Examine the fixed case (one line)
+clojure -M -e '(require (quote [prf.network.dag.v2.over-withdrawal :as ow])) (prn (ow/examine))'
+
+# 3. Save a bundle (prints the bundle root; keep that root outside the directory)
+clojure -M -e '(require (quote [prf.network.dag.v2.over-withdrawal-bundle :as b])) (prn (b/run! "/tmp/ow-out"))'
+
+# 4. Verify in a fresh process with the external root you obtained separately
+clojure -M -e '(require (quote [prf.network.dag.v2.over-withdrawal-bundle :as b])) (prn (:valid? (b/verify "/tmp/ow-out" "<external-root>")))'
+
+# 5. Read it in Clerk (headless server; open the printed URL or curl the root)
+PRF_OW_BUNDLE=/tmp/ow-out PRF_OW_ROOT=<external-root> clojure -M -e "(require '[nextjournal.clerk :as clerk]) (clerk/serve! {:browse? false :port 7788}) (clerk/show! \"notebooks/anatomy_of_an_over_withdrawal.clj\")"
+```
+
+`b/run!` runs the case live into a new directory and writes `ow-bundle.v1`.
+Its own self-check is not independent. `b/verify` reads only that directory and
+the root you pass in, and it reports every check separately. The notebook shows
+one of three states:
+
+| State | When | What the notebook shows |
+|---|---|---|
+| valid | Bundle present, every check passes against the external root | Verified results, D1, D2, payment subsets, cutoffs, service and repair |
+| missing | `PRF_OW_BUNDLE` unset, or no directory there | A visible gap. The fixed teaching case is labelled *unverified fixed case* and is not evidence |
+| invalid | Bundle present, but a check fails (raw or resealed edit, wrong or absent root) | The failed checks and a visible gap. No case-derived results |
+
+Optional ESAP comparison is shown only with `PRF_ESAP_BUNDLE` and
+`PRF_ESAP_ROOT`, both independently pinned. It never supplies OW funding.
+
+## Four reader routes
+
+Each route reuses the same case, records and bundle.
+
+- **Researcher: challenge a premise.** Open the notebook and change
+  `selected-receipts`, `selected-funding`, `decision-cutoff` or `reader-cutoff`.
+  Changed values are labelled *hypothetical* or *reader-selected*. For a different
+  funding or policy, the overlays in `examples/over-withdrawal/scenario-*.edn`
+  produce a new assessment and a delta against the baseline.
+- **Operator: restore a missing artifact.** The objection's exact bytes are the
+  artifact at risk. Retrieval status is shown per cutoff. Restoring the exact
+  objection changes historical reasoning coverage. It does not move money, change
+  D1 or D2, or cure the shortfall. See the `all-copies-lost` variant in
+  `runs/` of a saved bundle.
+- **Protocol designer: change the rule.** The policy lives in
+  `examples/over-withdrawal/records.edn`. A changed policy gets a new identity and
+  a new assessment. The historical replay keeps the original policy, so D1 is
+  unchanged. Run the scenario overlays to see the delta.
+- **Reviewer: verify a sealed run.** Use a clean checkout and a root obtained
+  separately from the bundle. Step 4 above is the verification. A fresh
+  process, no sibling checkout and no live service are needed. The notebook's
+  valid, missing and invalid states give the same answer as `b/verify`.
+
+## Earlier lessons
+
+The earlier exercises remain reachable. Each link goes to a section below.
+
+- **DAG packet example.** [What the example contains](#what-the-example-contains)
+  and [what it does not establish](#what-the-example-does-not-establish).
+- **Checkpoint head observation.**
+  [Checkpoint head observation](#checkpoint-head-observation-integration-exercise)
+  and the [guided checkpoint walkthrough](#guided-checkpoint-walkthrough).
+- **Availability, replication, retention and recovery (V2).**
+  [V2 lesson](#v2-publication-availability-replication-retention-incentives-and-recovery)
+  and its [notebook](#notebook).
+- **ESAP: economically secured persistence.**
+  [ESAP lesson](#esap-economically-secured-artifact-persistence-teaching) and
+  the [ESAP walkthrough](docs/ESAP_WALKTHROUGH.md).
+- **Specification.** [`docs/specs/PRF_EXAMINABLE_EXAMPLES_V1.md`](docs/specs/PRF_EXAMINABLE_EXAMPLES_V1.md).
+- **Frozen HTML.** [`docs/specs/Anatomy-of-an-Over-Withdrawal.html`](docs/specs/Anatomy-of-an-Over-Withdrawal.html)
+  is a frozen reference edition. It was generated before the native evaluator and
+  is not evidence of a run. Use the notebook.
+
+---
+
+# Earlier lesson: PRF Network DAG Learning Example
+
+The original README follows, unchanged apart from this heading.
 
 A small, executable learning repo showing how PRF evidence nodes can be packaged
 as a network-scoped, forkable DAG and checked independently by two local replicas.
