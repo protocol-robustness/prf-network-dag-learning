@@ -9,6 +9,8 @@
             [prf.network.dag.v2.util :as u]))
 
 (def schema "prf-learning-bundle.v1")
+(def esap-schema "esap-bundle.v1")
+(def supported-schemas #{schema esap-schema})
 (def manifest-file "manifest.edn")
 
 (defn- safe-path? [p]
@@ -16,19 +18,20 @@
        (not (str/includes? p "\\")) (not= p manifest-file)
        (every? #(re-matches #"[A-Za-z0-9][A-Za-z0-9._-]*" %) (str/split p #"/"))))
 
-(defn- bundle-root [manifest] (u/domain-root "prf-learning-bundle.v1" (dissoc manifest :bundle/root)))
+(defn- bundle-root [manifest] (u/domain-root (:schema manifest) (dissoc manifest :bundle/root)))
 
 (defn write-bundle!
   "Write a new bundle directory. Refuses to overwrite. `files` maps relative
-   paths to strings or bytes. Returns {:root r :out dir}."
-  [out {:keys [files stage predecessor provenance]}]
+   paths to strings or bytes. `:schema-name` defaults to the prf learning bundle.
+   Returns {:root r :out dir}."
+  [out {:keys [files stage predecessor provenance schema-name]}]
   (u/refuse-existing-out! out)
   (doseq [p (keys files)]
     (when-not (safe-path? p) (throw (ex-info "Unsafe bundle path" {:reason :bundle/unsafe-path :path p}))))
   (let [entries (vec (for [[p c] (sort-by key files)
                            :let [b (u/->bytes c)]]
                        {:path p :digest (u/digest b) :length (alength ^bytes b)}))
-        manifest (cond-> {:schema schema :stage stage :files entries :provenance provenance}
+        manifest (cond-> {:schema (or schema-name schema) :stage stage :files entries :provenance provenance}
                    predecessor (assoc :predecessor predecessor))
         manifest (assoc manifest :bundle/root (bundle-root manifest))]
     (u/mkdirs! out)
@@ -48,7 +51,7 @@
             actual (set (remove #{manifest-file} (u/list-files dir)))
             errors (cond-> []
                      (nil? manifest) (conj :bundle/unreadable-manifest)
-                     (and manifest (not= schema (:schema manifest))) (conj :bundle/unsupported-schema)
+                     (and manifest (not (supported-schemas (:schema manifest)))) (conj :bundle/unsupported-schema)
                      (and manifest (not= (:bundle/root manifest) (bundle-root manifest))) (conj :bundle/root-mismatch)
                      (and expect-root manifest (not= expect-root (:bundle/root manifest))) (conj :bundle/untrusted-root)
                      (and manifest (not= listed actual)) (conj :bundle/file-set-mismatch))

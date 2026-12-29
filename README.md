@@ -301,6 +301,57 @@ a labelled teaching calculation, not an upstream researcher reproduction.
 
 Generated stores and bundles stay under the ignored `target/` directory.
 
+## ESAP: economically secured artifact persistence (teaching)
+
+ESAP is a bond policy over one versioned artifact. A sponsor's fee and a
+provider's collateral are settled against recorded, admitted observations. The
+application spec is `docs/specs/ESAP_APPLICATION_V1.md`, the production boundary
+is `docs/ESAP_PRODUCTION_BOUNDARY.md`, and the step-by-step run is
+`docs/ESAP_WALKTHROUGH.md`. All amounts are simulated credits.
+
+Aliases (each is a single command and writes a new directory):
+
+```sh
+clojure -M:esap-demo     --out target/esap/01                       # every ESAP stage, one run
+clojure -M:verify-bundle --from target/esap/01 --expect-root <root> # offline, fresh process
+```
+
+`esap-demo` publishes C1 and C2, funds the P2 obligations, records observations,
+a version substitution, a challenge, an overturned observation and its
+reassessment, a sponsored-principal case, compares six policies, recovers C1 from a
+sealed backup and a replacement provider, and re-examines at an earlier cutoff. It saves an `esap-bundle.v1` directory and prints its root. Verification
+re-runs the judgement path from the recorded inputs and reports integrity and
+reproducible execution as established. Provenance, independent operation,
+continuous availability, authenticated authority and actual settlement are
+reported as **not established**.
+
+The reviewer decisions are in the bundle as follows:
+
+- **Overturned observations.** Three evidence sets are kept apart: historical
+  evidence (every observation recorded by the cutoff, overturned or not), the
+  admitted evidence at a cutoff, and determination inputs (which exclude
+  objections upheld by the cutoff). Section 6b of the run replays an original
+  determination at cutoff 9, an objection learnt at 11 and upheld, and a
+  reassessment at cutoff 12 that lists the excluded input with its reason.
+- **Same-controller treatment.** `:same-controller` is an explicit policy field,
+  defaulting to `:collapse-by-control-group`. It is in the policy root. Duplicate
+  observer identity is always rejected. An observer with an unknown control
+  relationship never corroborates.
+- **Simulated authority.** `:authority-kind :simulated` labels every ruling as
+  simulated admissibility, not authenticated authority. The alternative failure
+  policy is a simulated example. A timeout under it is not an enforceable breach.
+- **Recipients.** Each disposition gives a recipient identity, role and reason for
+  each flow. Principal owned by a third-party funder goes to that funder, and the
+  provider cannot receive it unless the committed terms say so.
+
+The notebook has an ESAP group that reads a verified bundle from `PRF_ESAP_BUNDLE`
+and shows a visible gap when the bundle is missing, of the wrong schema, or invalid:
+
+```sh
+PRF_ESAP_BUNDLE=target/esap/01 clojure -M -e \
+  "(require '[nextjournal.clerk :as clerk]) (clerk/serve! {:port 7777}) (clerk/show! \"notebooks/v2_availability_walkthrough.clj\")"
+```
+
 ## How to extend the exercise
 
 1. Replace the illustrative membership map with a frozen, authenticated

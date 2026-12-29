@@ -1,0 +1,15 @@
+;; ESAP P1: reward only. Same observation and ruling machinery as P2 with zero
+;; collateral, so no principal is posted or repaired. Simulated credits only.
+{:schema :esap-bond-policy/v1
+ :observer-groups [:X :Y]
+ :independent-observers 2
+ :same-controller :collapse-by-control-group
+ :authority-kind :simulated
+ :authority-id "fixture-panel-v1"
+ :retention-interval [1 3]
+ :reward 50
+ :collateral 0
+ :funder-kind :none
+ :artifact-root "sha256:558a7aedd0fb9cccc0ab6c1a23f1a81e129467cbba32ec88f95c1e6479165d75"
+ :artifact-digest "sha256:1ea2dfa7aaf2cad51987677705c5da4bdd9bc61a990f38728f0751ab93f2aec7"
+ :artifact-bytes 204}
