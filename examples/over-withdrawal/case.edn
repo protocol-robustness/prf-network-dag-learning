@@ -1,0 +1,21 @@
+{:schema :prf-example/over-withdrawal-v1
+ :case "OW-01" :release "1.0.0" :unit :simulated-credit
+ :beneficiaries [:alice :bob :carol] :requests [50 30 20]
+ :funding [{:id :f1 :effective 1 :known 1 :amount 70}
+           {:id :f2 :effective 1 :known 3 :amount 50 :revises :f1}]
+ :approval {:id :d1 :known 1 :funding :f1 :approved [35 21 14]
+            :policy :whole-shares-and-full-cover-v1}
+ :payouts [{:id :pa :to :alice :amount 35 :known 2}
+           {:id :pb :to :bob :amount 21 :known 2}
+           {:id :pc :to :carol :amount 14 :known 2}]
+ :objection "A funding observation can be revised after a separate facility has paid."
+ :edges [[:allocation :requests] [:allocation :f1] [:allocation :recipe]
+         [:reasoning :allocation] [:reasoning :objection] [:reasoning :policy]
+         [:decision :reasoning] [:decision :approval]]
+ :lost-at 3 :restored-at 4
+ :subscription {:id :s1 :term [1 5] :primary :archive-lead :required-stores 2
+                :paths [[:archive-lead :a :store-x] [:archive-lead :b :store-x]]
+                :replacement [:archive-lead :b :store-y]
+                :trigger :missing-original :repair :repair-1}
+ :expected {:approved [35 21 14] :revised [25 15 10]
+            :full [20 20 20] :alice [0 10 20] :pair [6 16 20]}}

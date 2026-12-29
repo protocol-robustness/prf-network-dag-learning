@@ -1,0 +1,9 @@
+;; Overlay: funding revision F2 at 51 with no committed rounding rule.
+;; Expected: rejected with :rounding-rule-required.
+{:schema :prf-ow-scenario-v1
+ :version "1"
+ :id :funding-51-no-rounding
+ :base-root "sha256:a97ee96f6604f83cfb96472e1d363fa7e7eab4da0160a2b16395a957be5b2df6"
+ :revision :f2
+ :amount 51
+ :rounding :none}

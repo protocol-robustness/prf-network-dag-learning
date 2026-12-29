@@ -1,0 +1,35 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Anatomy of an Over-Withdrawal</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f6f0;color:#192f36;font:17px/1.55 system-ui}main{max-width:890px;padding:4vw 24px;margin:auto}h1,h2{font-family:Georgia,serif;letter-spacing:-.035em;font-weight:400;line-height:1.05}h1{font-size:clamp(42px,6vw,68px);margin:.45em 0}h2{font-size:34px;margin:0 0 18px}section{border-top:1px solid #b8c7c3;margin:38px 0;padding-top:28px}small,header{font:600 12px/1.5 monospace;letter-spacing:.08em;color:#17685e}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:10px 5px;border-bottom:1px solid #ccd6cf;text-align:right}td:first-child,th:first-child{text-align:left}button{border:1px solid #37665e;border-radius:5px;background:none;color:#154c43;font:inherit;padding:8px 15px;margin:4px 2px;cursor:pointer}button[aria-pressed=true]{background:#12584f;color:white}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}.grid div{padding:14px;background:white;border-top:3px solid #b45028;font-size:14px}.grid strong{font:40px Georgia;display:block}aside{background:#e1ece7;padding:20px;margin:16px 0}code{overflow-wrap:anywhere;font-size:13px}@media(max-width:520px){body{font-size:15px}.grid div{padding:8px;font-size:12px}table{font-size:13px}}
+</style><main><p role="note" style="font:700 13px/1.4 system-ui;background:#fff3c4;color:#5b4500;border:2px solid #b38600;padding:10px 14px;margin:0 0 18px">Frozen reference edition – not evidence of a run; generated before native evaluator; see notebook (notebooks/anatomy_of_an_over_withdrawal.clj).</p>
+<header>PRF EXAMINABLE EXAMPLES　 /　 OW–01　 /　 1.0.0</header>
+<h1>Anatomy of an Over-Withdrawal</h1>
+<p>A facility advances 70 credits. A later correction reduces recognised funding to 50. Which payments are excessive, and what could a reviewer have known at approval?</p>
+<section><small>01　/　THE DECISION</small><h2>One plan, two funding observations</h2>
+<table><tr><th>Recipient</th><th>Request</th><th>At 70</th><th>At 50</th></tr>
+<tr><td>Alice</td><td>50</td><td>35</td><td>25</td></tr><tr><td>Bob</td><td>30</td><td>21</td><td>15</td></tr><tr><td>Carol</td><td>20</td><td>14</td><td>10</td></tr></table>
+<p>Each share equals the request divided by 100, multiplied by recognised funding. The original policy accepts whole proportional shares if all promises are covered. A reviewer warns that the separate facility may have paid before a correction arrives.</p></section>
+<section><small>02　/　COUNTERFACTUAL</small><h2>Which payments survived?</h2>
+<p>Toggle each receipt. Unpaid promises remain open. These eight outcomes were computed by the Clojure evaluator under revised funding of 50.</p>
+<div id=payments><button>Alice · 35</button><button>Bob · 21</button><button>Carol · 14</button></div>
+<div class=grid aria-live=polite><div>Aggregate excess<strong></strong></div><div>Individual excesses<strong></strong></div><div>Committed shortfall<strong></strong></div></div>
+<aside id=explain></aside>
+<p>Aggregate excess counts cash above 50. Individual excesses sum each payment above that recipient’s revised share. Committed shortfall includes open promises. The measures overlap.</p>
+<p><b>Rollback control.</b> If both approval and all receipts are void, all three measures are zero. Turning all receipts off above leaves approval intact.</p></section>
+<section><small>03　/　RECORDED HISTORY</small><h2>Revisit the evidence</h2>
+<div id=times><button>T1 · Approval</button><button>T2 · Payment</button><button>T3 · Correction</button><button>T4 · Recovery</button></div>
+<aside id=history aria-live=polite></aside>
+<p>The local case keeps the objection for replay. At T3 a remote reader can still reproduce the arithmetic but cannot inspect the full reasoning. T4 restores the original objection. The correction remains in force.</p></section>
+<section><small>04　/　SERVICE OBLIGATIONS</small><h2>Two archives, one shared store</h2>
+<p>The lead promises two distinct stores over ticks [1,5). A and B both use X, so the diversity requirement fails even while both serve bytes. Loss at T3 opens repair-1. At T4, B moves to Y and the original is assumed recovered. The lead remains responsible.</p>
+<p>Storage fees and collateral belong to a separate programme. This browser edition contains no verified ESAP settlement evidence. Use the Clerk reader with an externally pinned ESAP bundle to examine simulated dispositions.</p></section>
+<section><small>05　/　REASSESSMENT</small><h2>Preserve the original decision</h2>
+<p>D1 follows from the original observation and policy. D2 replaces the funding premise and rejects fresh reliance on the 70-credit plan. It authorises no clawback, new payment or cancellation.</p>
+<p>Teaching fixture only. No live chain, independent operator or actual settlement was observed. This view illustrates the recorded inputs. Use the source package to verify them.</p><code>OW-01 · SHA-256 · 6f5009e8c11e883d3372d2f1ff476a669070fcef61cac7ed2ff2edb1009f1838</code></section>
+</main><script>
+const rows=[[0, 0, 0, 0, 0, 20, 70], [35, 0, 0, 0, 10, 20, 35], [0, 21, 0, 0, 6, 20, 49], [35, 21, 0, 6, 16, 20, 14], [0, 0, 14, 0, 4, 20, 56], [35, 0, 14, 0, 14, 20, 21], [0, 21, 14, 0, 10, 20, 35], [35, 21, 14, 20, 20, 20, 0]];let mask=1;
+const p=[...document.querySelectorAll('#payments button')],t=[...document.querySelectorAll('#times button')];
+function show(){const r=rows[mask];p.forEach((b,i)=>b.setAttribute('aria-pressed',!!(mask&(1<<i))));document.querySelectorAll('strong').forEach((b,i)=>b.textContent=r[i+3]);document.querySelector('#explain').textContent=(70-r[6])+' paid · '+r[6]+' open. '+(mask===1?'Alice has received 10 more than her revised share, although total payouts still fit within 50.':mask===7?'All 70 survived. The shortfall has been fully realised.':mask===0?'The facility still owes 70 under the original approval.':'The remaining promises keep total exposure at 70.')}
+function tick(i){t.forEach((b,j)=>b.setAttribute('aria-pressed',i===j));document.querySelector('#history').textContent=['D1 · 70 recognised, 0 paid. The original plan is covered.','D1 · 70 recognised, 70 paid. The correction is still unknown.','D2 · 50 recognised, 70 paid. The funding test fails. The remote objection is unavailable.','D2 · 50 recognised, 70 paid. Full reasoning is reachable again. Exposure remains 20.'][i]}
+p.forEach((b,i)=>b.onclick=()=>{mask^=1<<i;show()});t.forEach((b,i)=>b.onclick=()=>tick(i));show();tick(2)
+</script></html>

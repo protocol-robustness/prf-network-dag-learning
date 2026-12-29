@@ -1,0 +1,71 @@
+# OW-01 qualification report
+
+Date: 2026-12-29. Implementation revision `5f0bbdaa536a6d74aa8dbb0b543ffddd330b4d6c` (bookmark `examinable-examples-ow01`). Stacked on `esap-v1` at `4b10dfc0939cc9cccbaa7a935f7a6c3a601cdb3b` (draft PR #4, not merged). `main` is `c7d25239…`. Framework pin `aa46e0297779a37526bb2be69753677cc94ba9c7` (unchanged, no local checkout used). This report is a later documentation-only commit.
+
+## Inputs
+
+| Item | Result |
+|---|---|
+| ZIP SHA-256 `b10c8435…5b90` | Matches. `sha256sum -c SHA256SUMS` passes for all 7 files |
+| `case.edn` SHA-256 `6f5009e8…1838` | Matches, unchanged control, checked in the fresh clone |
+| Reference output and HTML | Comparison aids only. The HTML carries a visible "frozen reference" note |
+
+## Suites (all `clojure -M:test`)
+
+| Run | Revision | Result |
+|---|---|---|
+| Baseline | `4b10dfc0` (ESAP) | 116 tests, 1202 assertions, 0 failures, 0 errors |
+| Final, fresh `git clone`, clean tree | `5f0bbdaa` | 157 tests, 1562 assertions, 0 failures, 0 errors |
+
+No existing test was weakened. ESAP and DAG controls remain covered by existing suites (E 500, F 400, 100 returned; ESAP P2 150/50/300/100).
+
+## External root and reproduction
+
+```
+clojure -M -e '(require (quote [prf.network.dag.v2.over-withdrawal-bundle :as b])) (prn (b/run! "/tmp/ow-clone-out"))'
+clojure -M -e '(require (quote [prf.network.dag.v2.over-withdrawal-bundle :as b])) (let [r (b/verify "/tmp/ow-clone-out" "<root>")] (System/exit (if (:valid? r) 0 1)))'
+```
+
+Bundle root from the fresh clone: `sha256:5f6e254e043c2dfb12c641c72c9662ec94c13eb90f572a0994cf459589ee4981`. Two runs produced byte-identical directories. Verification in separate processes: valid, 15 checks, correct root. With a zero root only `:external-root` fails. The root includes the recorded source revision, so it changes at any other commit.
+
+## OW-01 to OW-14
+
+| ID | Evidence | Status |
+|---|---|---|
+| OW-01 | `ow-01-exact-vectors-and-rounding`, `ow-01-scenario-admissibility` (70 to [35 21 14], 50 to [25 15 10], 51 rejected without a rounding rule) | passed |
+| OW-02 | `ow-02-six-orderings-and-every-prefix`, `ow-02-receipt-identity` (9-row table, duplicate and foreign receipts) | passed |
+| OW-03 | `ow-03-rollback-scopes` | passed |
+| OW-04 | `ow-04-replay-d1-at-known-cutoff` (D2 linked to D1, F2 to F1) | passed |
+| OW-05 | `ow-05-remove-only-dissent` | passed |
+| OW-06 | `over_withdrawal_bundle_test` (correct objection, wrong successor, missing copy, all copies lost) | passed |
+| OW-07 | `ow-07-terminal-diversity-and-independent-control`, `ow-07-control-and-cycle-claims` | passed |
+| OW-08 | `ow-08-repair-obligation-identity-and-closure` | passed |
+| OW-09 | `ow-09-policy-change-identity-and-delta` | passed |
+| OW-10 | bundle tests: missing ESAP, bad root, wrong schema give gaps; valid ESAP shown as comparison only | passed (valid ESAP path covered by test; notebook exercised only the gap path) |
+| OW-11 | five tamper kinds, raw and resealed, root mismatch and semantic failure exercised independently | passed |
+| OW-12 | `ow-12-decision-1-with-readers-3-and-4` | passed |
+| OW-13 | fresh-JVM verification with neutral cwd, wrong root and tampered report exit 1 | passed |
+| OW-14 | Existing suite green with tests registered in the runner; notebook loaded and served by Clerk in valid, invalid, missing and unset states | passed (no visual browser inspection) |
+
+## Properties reported separately
+
+Integrity and replay are established. Authorship, operational independence, continuous availability and payment are not established. Rulings, relationships and receipts are simulated inputs.
+
+## Footprint (`docs/OW01_REUSE_AND_FOOTPRINT.md`)
+
+Evaluation about 895 lines, verification, bundle and run 387, fixtures and data 356, presentation 393, tests 690. No new dependencies. Shared code changed: one schema entry in `bundle.clj` and a schema guard in `verify.clj` so the ordinary verifier refuses `ow-bundle.v1`.
+
+## Limitations and open points
+
+- Subset selection in the notebook is by editing a documented var, not checkboxes. Served HTML was checked as text, not in a browser.
+- Probes are four point-in-time loopback fetches. Repair closure evidence is an operator-recorded input.
+- No external root pins `records.edn` probe events apart from the bundle root.
+- No overturned-observation path exists in the OW data; F1 superseded by F2 is the only revision case.
+- A reassessment does not reverse a recorded repair (same ledger limit as ESAP).
+- Clerk is not in `deps.edn`; it arrives transitively via the framework pin. Env-dependent notebook cells need `^:nextjournal.clerk/no-cache`.
+- A second Claude session produced a separate candidate (`examinable-examples-ow01-native`, with its own bundle format, dispatch branch and `:ow-demo` alias). It is not reviewed or merged here. Choose between candidates before merging either.
+- Rename: checklist only, nothing renamed. Consumers found in sibling repos are listed there. `infra/manifests/components.yml` pins an older revision.
+
+## Merge recommendation
+
+Merge `esap-v1` (#4) first, then rebase this branch. Then decide between the two candidates. Keep the remote rename a separate operational change.

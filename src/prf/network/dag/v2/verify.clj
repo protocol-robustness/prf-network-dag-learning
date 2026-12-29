@@ -57,9 +57,13 @@
    {:valid? bool :checks [...]}; never consults anything outside the bundle."
   [dir & [{:keys [expect-root]}]]
   (let [b (bundle/read-bundle dir {:expect-root expect-root})]
-    (if-not (:valid? b)
+    (if-not (and (:valid? b) (= bundle/schema (get-in b [:manifest :schema])))
       {:valid? false :bundle-root (get-in b [:manifest :bundle/root])
-       :checks [(check :bundle-integrity false {:errors (:errors b) :files (:bad-files b)})]}
+       :checks [(check :bundle-integrity false
+                       {:errors (cond-> (vec (:errors b))
+                                  (not= bundle/schema (get-in b [:manifest :schema]))
+                                  (conj :bundle/not-prf-schema))
+                        :files (:bad-files b)})]}
       (let [run (load-run b)
             {:keys [index programme cf-programme evidence graph-probes]} run
             checks (atom [(check :bundle-integrity true {:root (get-in b [:manifest :bundle/root]) :trusted? (boolean expect-root)})])

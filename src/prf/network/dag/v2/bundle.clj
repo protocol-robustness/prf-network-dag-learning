@@ -10,7 +10,7 @@
 
 (def schema "prf-learning-bundle.v1")
 (def esap-schema "esap-bundle.v1")
-(def supported-schemas #{schema esap-schema})
+(def supported-schemas #{schema esap-schema "ow-bundle.v1"})
 (def manifest-file "manifest.edn")
 
 (defn- safe-path? [p]
