@@ -6,6 +6,7 @@
   (:require [clojure.string :as str]
             [prf.network.dag.v2.artifact :as a]
             [prf.network.dag.v2.bundle :as bundle]
+            [prf.network.dag.v2.esap-bundle :as esap-bundle]
             [prf.network.dag.v2.fixture :as fx]
             [prf.network.dag.v2.report :as report]
             [prf.network.dag.v2.retention :as ret]
@@ -51,7 +52,7 @@
          :not-admitted (vec (for [[k _ adm] res :when (not adm)] k))})
       (finally (u/delete-tree! tmp)))))
 
-(defn verify-bundle
+(defn- verify-prf-bundle
   "Verify all bound records, then replay recorded observations. Returns
    {:valid? bool :checks [...]}; never consults anything outside the bundle."
   [dir & [{:keys [expect-root]}]]
@@ -97,8 +98,21 @@
         {:valid? (every? :ok? @checks) :bundle-root (get-in b [:manifest :bundle/root]) :checks @checks
          :limitation "Offline replay establishes consistency with recorded observations, not the truth of a physical network event."}))))
 
-(defn render-text [{:keys [valid? checks bundle-root limitation]}]
+(defn verify-bundle
+  "Verify a bundle directory. An esap-bundle.v1 is verified by the ESAP verifier;
+   anything else by the prf learning verifier."
+  [dir & [{:keys [expect-root] :as opts}]]
+  (if (= bundle/esap-schema (get-in (bundle/read-bundle dir {:expect-root expect-root}) [:manifest :schema]))
+    (esap-bundle/verify dir opts)
+    (verify-prf-bundle dir opts)))
+
+(defn render-text [{:keys [valid? checks bundle-root limitation properties]}]
   (str "Bundle " bundle-root ": " (if valid? "VALID" "INVALID") "\n"
        (str/join "\n" (for [{:keys [check ok? detail]} checks]
                         (str "  " (if ok? "ok   " "FAIL ") (name check) (when (and (not ok?) detail) (str "  " (pr-str detail))))))
-       "\n" limitation "\n"))
+       "\n" limitation "\n"
+       (when (seq properties)
+         (str "Properties (reported separately):\n"
+              (str/join "\n" (for [[k {:keys [status basis]}] properties]
+                               (format "  %-28s %-16s %s" (name k) (name status) basis)))
+              "\n"))))

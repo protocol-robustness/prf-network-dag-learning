@@ -12,4 +12,5 @@
            :recovery-demo {:main-opts ["-m" "prf.network.dag.v2.cli" "recovery-demo"]}
            :availability-report {:main-opts ["-m" "prf.network.dag.v2.cli" "availability-report"]}
            :verify-bundle {:main-opts ["-m" "prf.network.dag.v2.cli" "verify-bundle"]}
-           :integration-check {:main-opts ["-m" "prf.network.dag.v2.cli" "integration-check"]}}}
+           :integration-check {:main-opts ["-m" "prf.network.dag.v2.cli" "integration-check"]}
+           :esap-demo {:main-opts ["-m" "prf.network.dag.v2.cli" "esap-demo"]}}}

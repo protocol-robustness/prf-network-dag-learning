@@ -7,11 +7,14 @@
      clojure -M:recovery-demo     --from target/v2/03 --out target/v2/04
      clojure -M:availability-report --from target/v2/04 --root D --as-of 11
      clojure -M:verify-bundle     --from target/v2/04 --offline
+     clojure -M:esap-demo         --out target/esap/01
+     clojure -M:verify-bundle     --from target/esap/01 --expect-root <root>
 
    A correctly demonstrated expected fault exits zero while being reported
    visibly. A failed expected assertion or an invalid bundle exits nonzero."
   (:require [clojure.string :as str]
             [prf.network.dag.v2.bundle :as bundle]
+            [prf.network.dag.v2.esap-bundle :as esap-bundle]
             [prf.network.dag.v2.fixture :as fx]
             [prf.network.dag.v2.integration :as integration]
             [prf.network.dag.v2.report :as report]
@@ -80,6 +83,10 @@
                                (str "no entry " id)))))
       (println "EDN" (pr-str (cond-> {:coverage cov} earned (assoc :earned (dissoc earned :entries)))))
       (if (and (:require-complete opts) (report/require-complete-failure? cov)) 1 0))
+
+    "esap-demo"
+    (let [r (esap-bundle/demo! {:out (need opts :out)})]
+      (if (:ok? r) 0 1))
 
     "integration-check"
     (let [res (integration/integration-report (need opts :from) {:expect-root (:expect-root opts)})]

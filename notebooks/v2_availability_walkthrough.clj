@@ -68,3 +68,77 @@
 ;; A positive probe means one observer retrieved the funded set during one
 ;; observation. It does not establish continuous retention, exclusive
 ;; possession, independent infrastructure or global availability.
+
+;; ## ESAP evidence (optional group)
+;;
+;; Reads a saved esap-bundle.v1 and shows what its offline verification
+;; establishes. Set PRF_ESAP_BUNDLE to a bundle directory written by
+;;
+;;     clojure -M:esap-demo --out target/esap/01
+;;
+;; Missing, wrong-schema or invalid evidence is shown as an explicit gap.
+;; Nothing is recomputed here: the verifier does the work.
+
+(def esap-bundle-path (or (System/getProperty "prf.esap.bundle") (System/getenv "PRF_ESAP_BUNDLE")))
+
+(def esap-checked
+  (cond
+    (nil? esap-bundle-path)
+    {:gap "No ESAP bundle selected. Set PRF_ESAP_BUNDLE to an esap-bundle.v1 directory."}
+    (not= bundle/esap-schema (get-in (bundle/read-bundle esap-bundle-path) [:manifest :schema]))
+    {:gap (str "Not an ESAP bundle: " esap-bundle-path)}
+    :else
+    (let [res (verify/verify-bundle esap-bundle-path)]
+      (if (:valid? res)
+        {:result res :bundle (bundle/read-bundle esap-bundle-path)}
+        {:gap (str "ESAP bundle failed verification: " (pr-str (remove :ok? (:checks res))))}))))
+
+(def esap-gap (:gap esap-checked))
+
+(clerk/md (if esap-gap
+            (str "**Missing or invalid ESAP evidence.** " esap-gap)
+            (str "Verified ESAP bundle `" (:bundle-root (:result esap-checked)) "`. "
+                 "Integrity and reproducible execution are established by replay. "
+                 "Provenance, independent operation, availability and settlement are not established.")))
+
+(def text-esap (if esap-gap esap-gap (verify/render-text (:result esap-checked))))
+
+;; ### Checks and properties, as the verifier reports them
+
+(clerk/table (if esap-gap
+               {:head ["status"] :rows [[esap-gap]]}
+               {:head ["check" "result"]
+                :rows (mapv (fn [c] [(name (:check c)) (if (:ok? c) "ok" "FAIL")]) (:checks (:result esap-checked)))}))
+
+(clerk/table (if esap-gap
+               {:head ["status"] :rows [[esap-gap]]}
+               {:head ["property" "status" "basis"]
+                :rows (mapv (fn [[k v]] [(name k) (name (:status v)) (:basis v)])
+                            (:properties (:result esap-checked)))}))
+
+;; ### Recorded judgements, in simulated credits
+
+(def esap-judgements
+  (when-not esap-gap ((:read-edn (:bundle esap-checked)) "judgements.edn")))
+
+(clerk/table (if esap-gap
+               {:head ["status"] :rows [[esap-gap]]}
+               {:head ["judgement" "label" "earned" "returned fee" "held fee" "released" "repair" "held principal"]
+                :rows (mapv (fn [j]
+                              (into [(:id j) (:label j)]
+                                    (for [k [:earned :returned-fee :held-fee :released-principal
+                                             :repair-principal :held-principal]]
+                                      (get-in j [:result :amounts k]))))
+                            esap-judgements)}))
+
+;; ### Comparative policies on the same facts
+
+(clerk/table (if esap-gap
+               {:head ["status"] :rows [[esap-gap]]}
+               {:head ["policy" "earned" "returned fee" "held fee" "released" "repair" "held principal"]
+                :rows (mapv (fn [[k v]]
+                              (into [(name k)]
+                                    (for [kk [:earned :returned-fee :held-fee :released-principal
+                                              :repair-principal :held-principal]]
+                                      (get-in v [:totals kk]))))
+                            (:policies ((:read-edn (:bundle esap-checked)) "comparison.edn")))}))

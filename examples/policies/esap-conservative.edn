@@ -1,0 +1,14 @@
+;; ESAP conservative: as P2, but an unresolved outcome holds the bond until an
+;; authorised refund is recorded instead of releasing it at the deadline.
+{:schema :esap-bond-policy/v1
+ :observer-groups [:X :Y]
+ :independent-observers 2
+ :authority-id "fixture-panel-v1"
+ :retention-interval [1 3]
+ :reward 50
+ :collateral 100
+ :funder-kind :provider
+ :unresolved-outcome :hold
+ :artifact-root "sha256:558a7aedd0fb9cccc0ab6c1a23f1a81e129467cbba32ec88f95c1e6479165d75"
+ :artifact-digest "sha256:1ea2dfa7aaf2cad51987677705c5da4bdd9bc61a990f38728f0751ab93f2aec7"
+ :artifact-bytes 204}
