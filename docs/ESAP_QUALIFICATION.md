@@ -1,13 +1,13 @@
 # ESAP V1 qualification report
 
-Date: 2026-12-29. Branch `esap-v1`. Implementation commit `c0a7351` (parent `c7d2523`). Framework pin `aa46e0297779a37526bb2be69753677cc94ba9c7` (unchanged). ZIP SHA-256 `393233a7…6138` and manifest SHA-256 `ac537b8f…2648` match the reference pins. Nothing here claims production assurance.
+Date: 2026-12-29. Branch `esap-v1`. Implementation revision `2406a58e944a2698d10a64efcae273e0abe9ee5d` (hardening on `c0a7351`, itself on `c7d2523`). This report is a later documentation-only commit. Framework pin `aa46e0297779a37526bb2be69753677cc94ba9c7` (unchanged). ZIP SHA-256 `393233a7…6138` and manifest SHA-256 `ac537b8f…2648` match the reference pins. Nothing here claims production assurance.
 
 ## 1. Test results
 
 | Run | Revision | Result |
 |---|---|---|
 | Baseline, before any ESAP work | `c7d2523` | 48 tests, 551 assertions, 0 failures, 0 errors. No pre-existing failures |
-| Final | `c0a7351`, clean tree | 99 tests, 1135 assertions, 0 failures, 0 errors |
+| Final | `2406a58e`, fresh `git clone`, clean tree | 116 tests, 1202 assertions, 0 failures, 0 errors |
 
 No existing test was weakened or removed. `retention.clj` is untouched, so the retention policy's rejection of slashing is intact. The DAG baseline (E 500, F 400, returned 100, total 1000) and the component-priced comparison remain covered by the existing acceptance tests, which pass.
 
@@ -19,7 +19,7 @@ clojure -M:verify-bundle --from /tmp/esap-final --expect-root <root>
 clojure -M:test
 ```
 
-Bundle root from the committed, clean tree: `sha256:ba8341ba0de3a1cba135827df21c1ad0c65829760b9115b7b112e8dd124f2b4f`. Two runs gave the same root. The root includes the recorded source revision and dirty state, so it changes with the source tree. Verification ran in a fresh process: VALID, 13 checks ok. A wrong external root exits 1.
+Run from a fresh clone of `2406a58e`. Bundle root: `sha256:e8d257892d11af996257a96e694c53c054f9f3ce292689937e23f2a15934069b`. Two runs in the clone gave the same root. The root includes the recorded source revision and dirty state, so it changes with the source tree. Verification ran in a fresh process: VALID, 13 checks ok. A wrong external root exits 1 and prints INVALID; this is now asserted by an automated fresh-JVM test (ESAP-35 in `esap_bundle_test.clj`).
 
 ## 3. Economic reconciliation (P2, simulated credits)
 
@@ -38,7 +38,10 @@ ESAP-01 to ESAP-34 each have a `deftest` whose name contains its ID, in `test/pr
 | Tampered policy (collateral 100 to 101), re-sealed | policies-resolve |
 | Tampered evidence, re-sealed | judgement-replay, reply-classification |
 | Tampered economic outcome, re-sealed | judgement-replay, recorded-dispositions |
-| Wrong external root | bundle-integrity (`bundle/untrusted-root`); CLI exit 1, checked manually and not asserted by a test |
+| Wrong external root | bundle-integrity (`bundle/untrusted-root`); CLI exit nonzero, asserted in a fresh process |
+| Stale ruling after overturned observation | `:ruling/evidence-mismatch` |
+| Third-party principal routed to provider | Refused at policy resolution unless the committed terms authorise it |
+| Unknown-control observer | Never corroborates |
 | Reordered equivalent inputs | Identical result, by design |
 
 ## 6. Verification levels
@@ -48,6 +51,7 @@ ESAP-01 to ESAP-34 each have a `deftest` whose name contains its ID, in `test/pr
 | Integrity | Established against a supplied external root |
 | Reproducible execution | Established: judgements, comparison, dispositions and recovery verdicts recomputed from recorded inputs |
 | Authenticated provenance | Not established: no signatures |
+| Authenticated authority | Not established: rulings are simulated admissibility |
 | Independent operation | Not established: one machine, synthetic observers |
 | Continuous availability | Not established: point-in-time observations |
 | Actual economic settlement | Not established: proposed amounts only |
@@ -89,9 +93,9 @@ The task text lists six questions. These are the answers.
 - The recovery run uses in-process loopback providers.
 - The walkthrough ran in the working tree, not a fresh clone, and the notebook was only load-tested headless, not served.
 - clj-kondo reports no warnings in new code. Older warnings remain in `cli.clj`, `bundle.clj` and the notebook.
-- Open questions from implementation:
-  - Whether overturned observations should be bound into the evidence root.
-  - Whether the same-controller collapse rule should be policy-defined.
-  - Whether `attributable-unavailable` in the alt-failure policy is sound without a real authority.
-  - Whether `:refund-to-sponsor` needs to be distinct from `:release`.
-- Not published. No push, no PR created yet.
+- The four former open questions were resolved by review. Overturned observations stay in the historical evidence root and are excluded from the reassessment's input root with reasons. Same-controller treatment is a resolved policy field (default collapse by control group; unknown control never corroborates). The alternative failure policy is a labelled simulated authority. Refund and release are expressed as recipient plus reason, with committed beneficiaries.
+- Design caveat: a reassessment does not reverse a recorded final repair, because the ledger's conflict check blocks a second final write. Reconciling superseded dispositions is an open follow-up.
+- The strategic provider incentive analysis is a separate proposed follow-up (`docs/ESAP_FOLLOWUPS.md`) and not a merge condition.
+- Question 1 figures in section 8 refer to the first pass. Current footprint: see `git diff --stat c7d2523..esap-v1`.
+- Walkthrough and verification were run from a fresh clone of the implementation revision.
+- Merge is not requested here; this is a draft.
