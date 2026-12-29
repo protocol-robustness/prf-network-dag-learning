@@ -79,3 +79,11 @@ Added: `scenario-reliance-tolerant.edn` with policy `:reliance-tolerant-v2` (tes
 Observed on that revision: `b/run!` root `sha256:6ba87cedc609a14a9d7007ac0bc1475ed555e2da018ed932d473c6ea14cd93a3`; verification with the network namespace disabled: valid, 15 checks. Clerk static build in valid, missing and invalid states: the missing and invalid pages contain no case-derived result and the valid page does. Browser interaction is still unexecuted.
 
 Open, outside this repository: `infra/manifests/components.yml` pins an older revision of this repo and must be updated by its owner before the remote rename.
+
+## Browser check of the notebook (closes the "no browser" gap)
+
+The notebook now has an in-page selector for receipt subset, funding and reader cutoff (`v/grid`; rows are precomputed from the verified case and carry a recorded, reader-selected or hypothetical label). It was served by `clerk/serve!` and driven in headless Chromium with Playwright: `python3 scripts/ow01_notebook_browser_check.py http://localhost:7799`, exit 0. Alice plus Carol at revised funding and reader cutoff T3 showed paid 49, open 21, aggregate excess 0, individual excess 14, committed shortfall 20, objection missing, reasoning incomplete, labelled recorded; the same receipts at funding 70 were labelled hypothetical; no console error. In the missing state the page showed the gap, no selector and no case result. A first attempt failed because Clerk passes elided data to a render function; `:transform-fn clerk/mark-presented` fixed it. Not exercised: invalid state in the browser (covered by static build), other browsers, screenshots reviewed by a person.
+
+## Coverage of the three specification documents
+
+`PRF_EXAMINABLE_EXAMPLES_V1.md` and `PRF_EXAMINABLE_EXAMPLES_AGENT_V1.md`: every deliverable is implemented and tested except the items in this report's limitations (remote rename, the external consumer pin, ESAP-specific OW retention which needs a verified link that does not exist). `PRF_RESEARCHER_REPOSITORY_V1_MINIMUM_EXECUTABLE_IMPLEMENTATION_CONTRACT.md` (RR-01 to RR-05) is a separate, proposed project: a two-repository researcher template over owner repositories in a pinned monorepo that is not part of this repository, and its parent specification is not present. It has not been started.

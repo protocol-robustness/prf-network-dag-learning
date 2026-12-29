@@ -152,6 +152,22 @@
 
 (def ^:private purposes replay/purposes)
 
+(declare cutoff)
+
+(defn grid
+  "Rows for the client-side selector: each of the eight receipt subsets at the
+   original and revised funding, and decision 1 at reader cutoffs 1 to 4. Every
+   row carries its basis (recorded, reader-selected or hypothetical)."
+  [ev]
+  (let [c (:case ev)]
+    {:selections (vec (for [[_ ids _] o/table-expected :when (vector? ids)
+                            f [nil (:amount (first (:funding c)))]]
+                        (selection ev {:receipts ids :funding f})))
+     :cutoffs (vec (for [r [1 2 3 4]]
+                     (select-keys (cutoff ev {:decision 1 :reader r})
+                                  [:decision-cutoff :reader-cutoff :basis :conclusion :reliance
+                                   :reasoning-complete? :arithmetic-complete? :objection-status])))}))
+
 (defn cutoff
   "Decision at cutoff decision-t examined at reader cutoff reader-t. A pair that
    the saved report records is marked :recorded and checked against it. Other

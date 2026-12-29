@@ -87,6 +87,36 @@
                           :rows [[(name (:basis s)) (pr-str (:receipts s)) (:funding s) (:paid s) (:open s)
                                   (:aggregate-excess s) (:individual-excess s) (:committed-shortfall s)]]}))))
 
+;; ### Choose in the page
+;; Pick receipts, funding and a reader cutoff. The values are precomputed from the
+;; verified case and recorded probes. Each row says whether it is recorded or a
+;; hypothetical. Nothing is computed in the browser.
+(clerk/with-viewer
+  {:transform-fn clerk/mark-presented
+   :render-fn
+   '(fn [{:keys [selections cutoffs gap]}]
+      (if gap
+        [:div [:strong "Suppressed: "] gap]
+        (reagent.core/with-let [sel (reagent.core/atom 0) cut (reagent.core/atom 0)]
+          (let [s (nth selections @sel) c (nth cutoffs @cut)]
+            [:div {:id "ow-selector"}
+             [:label "Receipts and funding: "]
+             [:select {:id "ow-sel" :value @sel :on-change #(reset! sel (js/parseInt (.. % -target -value)))}
+              (map-indexed (fn [i x] [:option {:key i :value i}
+                                      (str (if (empty? (:receipts x)) "none" (clojure.string/join "+" (map name (:receipts x))))
+                                           " @ " (:funding x))])
+                           selections)]
+             [:label " Reader cutoff: "]
+             [:select {:id "ow-cut" :value @cut :on-change #(reset! cut (js/parseInt (.. % -target -value)))}
+              (map-indexed (fn [i x] [:option {:key i :value i} (str "T" (:reader-cutoff x))]) cutoffs)]
+             [:p {:id "ow-basis"} (str "Receipts: " (name (:basis s)) " · Reader cutoff: " (name (:basis c)))]
+             [:pre {:id "ow-out"}
+              (pr-str {:paid (:paid s) :open (:open s) :aggregate-excess (:aggregate-excess s)
+                       :individual-excess (:individual-excess s) :committed-shortfall (:committed-shortfall s)
+                       :d1-conclusion (:conclusion c) :reliance-at-decision-1 (:reliance c)
+                       :reasoning-complete? (:reasoning-complete? c) :objection (:objection-status c)})]]))))}
+  (v/when-valid ev v/grid))
+
 ;; ## 4 · Alice plus Carol (recorded, highlighted)
 ;; Alice and Carol have surviving receipts. Aggregate excess is zero, but the
 ;; individual excess is 14 and the committed shortfall is 20. Zero aggregate
